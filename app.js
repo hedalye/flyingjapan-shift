@@ -122,15 +122,17 @@ function monthWeekGroups(){
  return groups;
 }
 function renderAdmin(){
- const names=mapStaff();$('staffCount').textContent=data.staff.length;
+ const names=mapStaff();$('staffCount').textContent=data.staff.filter(s=>s.is_active!==false).length;
  $('requestCount').textContent=data.availability.length;
  $('publishStatus').textContent=data.published_at?'확정 · 직원 공개 중 · 관리자 수정 시 자동 반영':'초안 작성 중 · 직원에게 비공개';
  $('unpublishMonth').disabled=!data.published_at;
  $('publishMonth').textContent=data.published_at?'현재 시프트 다시 확정·공개':'이 달 시프트 확정·직원 공개';
  $('confirmedCount').textContent=`${data.confirmed.length} / ${days.length*3}`;
- $('staffTags').innerHTML=data.staff.map(x=>`<span class="tag">${safe(x.name)}</span>`).join('');
+ $('staffTags').innerHTML=data.staff.map(x=>`<div class="staff-manage-row"><div><b>${safe(x.name)}</b><small>${x.is_active===false?'비활성 계정': '활성 계정'} · 비밀번호: ${x.pin_updated_at ? (x.pin_reset_by_admin?'관리자 초기화됨':'직원이 변경함'):'변경 여부 확인 불가 (기존 계정)'}</small></div><div class="staff-manage-actions"><button type="button" class="ghost reset-staff-pin" data-id="${safe(x.id)}" ${x.is_active===false?'disabled':''}>비밀번호 초기화</button><button type="button" class="ghost toggle-staff-active" data-id="${safe(x.id)}" data-active="${x.is_active!==false}">${x.is_active===false?'복구':'직원 삭제'}</button></div></div>`).join('');
+ $('staffTags').querySelectorAll('.reset-staff-pin').forEach(b=>b.addEventListener('click',()=>resetStaffPin(b.dataset.id)));
+ $('staffTags').querySelectorAll('.toggle-staff-active').forEach(b=>b.addEventListener('click',()=>toggleStaffActive(b.dataset.id,b.dataset.active==='true')));
  const sel=$('filterStaff'),previous=sel.value;
- sel.innerHTML='<option value="all">전체 직원</option>'+data.staff.map(x=>`<option value="${safe(x.id)}">${safe(x.name)}</option>`).join('');
+ sel.innerHTML='<option value="all">전체 직원</option>'+data.staff.filter(x=>x.is_active!==false).map(x=>`<option value="${safe(x.id)}">${safe(x.name)}</option>`).join('');
  sel.value=[...sel.options].some(o=>o.value===previous)?previous:'all';
  if(!days.some(d=>d.day===adminSelectedDay))adminSelectedDay=1;
  renderAdminCalendar();renderDetails();
@@ -150,7 +152,7 @@ function renderAdminCalendar(){
  $('adminCalendar').querySelectorAll('[data-day]').forEach(b=>b.addEventListener('click',()=>{adminSelectedDay=Number(b.dataset.day);renderAdminCalendar()}));
  $('adminSelectedDateTitle').textContent=`${month}월 ${adminSelectedDay}일 (${weekday[new Date(Date.UTC(year,month-1,adminSelectedDay)).getUTCDay()]})`;
  $('adminDaySlots').innerHTML=slots.map((slot,i)=>{
-  const eligible=data.availability.filter(a=>a.day===adminSelectedDay&&a.slot===slot);
+  const eligible=data.availability.filter(a=>a.day===adminSelectedDay&&a.slot===slot&&data.staff.some(s=>s.id===a.staff_id&&s.is_active!==false));
   const confirmed=data.confirmed.find(c=>c.day===adminSelectedDay&&c.slot===slot);
   const [from,to]=draftTime(adminSelectedDay,slot);
   const opts=eligible.map(a=>`<option value="${safe(a.staff_id)}" ${confirmed?.staff_id===a.staff_id?'selected':''}>${safe(names[a.staff_id]||'직원')}</option>`).join('');
@@ -164,7 +166,7 @@ function renderAdminCalendar(){
 }
 function renderWeeklySummaries(){
  const groups=monthWeekGroups();
- const staff=data.staff;
+ const staff=data.staff.filter(s=>s.is_active!==false);
  $('adminWeeklySummaries').innerHTML=groups.map((g,i)=>{
   const lines=staff.map(s=>{
    const mine=data.confirmed.filter(c=>g.includes(Number(c.day))&&c.staff_id===s.id);
@@ -199,6 +201,19 @@ $('monthSelect').addEventListener('change',()=>{activeMonth=$('monthSelect').val
 $('adminMonth').addEventListener('change',()=>{const existing=months.find(x=>x.month===$('adminMonth').value);if(existing){$('monthPublic').value=String(existing.is_public);$('monthDeadline').value=deadlineLocal(existing.deadline)}else{$('monthPublic').value='false';$('monthDeadline').value=''}});
 $('monthForm').addEventListener('submit',async e=>{e.preventDefault();msg('monthMsg','저장 중...');try{const m=$('adminMonth').value;const local=$('monthDeadline').value;if(!m||!local)throw Error('월과 마감일을 입력해 주세요.');const deadlineISO=new Date(local+':00+09:00').toISOString();await rpc('shift_month_upsert',{p_token:token,p_month:m,p_public:$('monthPublic').value==='true',p_deadline:deadlineISO});activeMonth=m;await load();msg('monthMsg',`${monthLabel(m)} 설정이 저장되었습니다.`,true)}catch(err){msg('monthMsg',err.message)}});
 
+async function resetStaffPin(id){
+ const employee=data.staff.find(s=>s.id===id);if(!employee)return;
+ const next=window.prompt(`${employee.name} 직원의 새 비밀번호를 입력하세요 (숫자 4자리 이상). 비밀번호 원문 조회는 불가능합니다.`);
+ if(next===null)return;
+ if(!/^\d{4,}$/.test(next)){msg('addMsg','비밀번호는 숫자 4자리 이상으로 입력해 주세요.');return}
+ if(!window.confirm(`${employee.name}님의 비밀번호를 초기화하고 기존 로그인 세션을 종료할까요?`))return;
+ try{await rpc('shift_admin_reset_pin',{p_token:token,p_staff_id:id,p_new_pin:next});msg('addMsg',`${employee.name}님의 비밀번호를 초기화했습니다. 새 비밀번호를 해당 직원에게만 따로 전달해 주세요.`,true);await load()}catch(e){msg('addMsg',e.message)}
+}
+async function toggleStaffActive(id,wasActive){
+ const employee=data.staff.find(s=>s.id===id);if(!employee)return;
+ if(!window.confirm(wasActive?`${employee.name} 직원을 비활성화할까요? 로그인은 차단되고 기존 시프트 기록은 유지됩니다. 이미 배정된 근무는 직접 확인·조정해야 합니다.`:`${employee.name} 계정을 다시 활성화할까요?`))return;
+ try{await rpc('shift_staff_set_active',{p_token:token,p_staff_id:id,p_active:!wasActive});await load();msg('addMsg',wasActive?`${employee.name}님 계정을 비활성화했습니다. 기존 배정은 관리자 달력에서 확인해 주세요.`:`${employee.name}님 계정을 복구했습니다.`,true)}catch(e){msg('addMsg',e.message)}
+}
 $('refresh').addEventListener('click',()=>load().catch(e=>msg('adminMsg',e.message)));
 $('addForm').addEventListener('submit',async e=>{e.preventDefault();msg('addMsg','추가 중...');try{await rpc('shift_add_staff',{p_token:token,p_name:$('newName').value,p_pin:$('newPin').value});$('newName').value='';msg('addMsg','직원이 추가되었습니다.',true);await load()}catch(err){msg('addMsg',err.message)}});
 $('exportCsv').addEventListener('click',()=>{const names=mapStaff();const rows=[['날짜','오픈1','오픈2','마감'],...days.map(d=>[d.label,...slots.map(s=>{const name=names[data.confirmed.find(x=>x.day===d.day&&x.slot===s)?.staff_id]||'';return name?`${name} (${draftTime(d.day,s).join('~')})`:''})])];const csv='\ufeff'+rows.map(r=>r.map(v=>'"'+txt(v).replaceAll('"','""')+'"').join(',')).join('\r\n');const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=`flyingjapan_${activeMonth}_draft_shifts.csv`;a.click();URL.revokeObjectURL(url)});

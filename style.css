@@ -86,3 +86,6 @@
 .pay-week-row b{font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .pay-disclaimer{color:#718199;font-size:11px;line-height:1.65;margin:14px 1px 0}
 @media(max-width:850px){.published-layout{grid-template-columns:1fr}.published-layout>.pay-summary{position:static}.pay-summary{order:2}}
+
+/* Administrator staff security and account controls */
+.staff-manage-list{display:grid;gap:10px;margin-top:14px}.staff-manage-row{display:flex;justify-content:space-between;align-items:center;gap:12px;border:1px solid var(--line,#dce3ee);border-radius:12px;padding:12px}.staff-manage-row small{display:block;margin-top:4px;color:#64748b;font-size:12px}.staff-manage-actions{display:flex;gap:6px;flex-wrap:wrap}.staff-manage-actions button{font-size:12px;padding:8px 10px}@media(max-width:600px){.staff-manage-row{align-items:stretch;flex-direction:column}.staff-manage-actions button{flex:1}}
