@@ -31,7 +31,7 @@ async function rpc(fn,params={}){
  return output;
 }
 function showLogin(){data=null;token='';sessionStorage.removeItem('shiftToken');$('app').hidden=true;$('login').hidden=false}
-async function load(){months=await rpc('shift_month_list',{p_token:token});if(!months.length){throw Error('공개된 신청 월이 없습니다. 관리자에게 문의해 주세요.')}if(!months.some(x=>x.month===activeMonth))activeMonth=months[0].month;days=buildDays(activeMonth);data=await rpc('shift_month_view',{p_token:token,p_month:activeMonth});const monthSelector=$('monthSelect');monthSelector.innerHTML=months.map(x=>`<option value="${x.month}">${monthLabel(x.month)}${x.is_public?'':' · 비공개'}</option>`).join('');monthSelector.value=activeMonth;$('login').hidden=true;$('app').hidden=false;$('who').textContent=data.name;$('heading').textContent=data.admin?'시프트 관리 대시보드':'근무 가능 시간 신청';$('intro').textContent=data.admin?'직원 신청 내역을 확인하고 각 시간대별 담당자를 확정하세요.':'가능한 시간대를 중복으로 선택한 후 저장해 주세요.';$('staffView').hidden=data.admin;$('adminView').hidden=!data.admin;const expired=closed();const locked=expired||(!data.admin&&Boolean(data.published_at));$('deadlineBar').textContent=(data.is_public?'공개':'비공개')+' · '+(data.published_at&&!data.admin?'확정 시프트 · 직원 수정 불가':(expired?'신청·수정 마감':'신청·수정 가능'))+' · 제출 기한: '+deadlineText(data.deadline)+' (일본 시간)';$('deadlineBar').classList.toggle('closed',locked);if(data.admin){$('adminMonth').value=activeMonth;$('monthPublic').value=String(data.is_public);$('monthDeadline').value=deadlineLocal(data.deadline);renderAdmin()}else renderStaff();}
+async function load(){months=await rpc('shift_month_list',{p_token:token});if(!months.length){throw Error('공개된 신청 월이 없습니다. 관리자에게 문의해 주세요.')}if(!months.some(x=>x.month===activeMonth))activeMonth=months[0].month;days=buildDays(activeMonth);data=await rpc('shift_month_view',{p_token:token,p_month:activeMonth});const extra=await rpc('shift_extra_view',{p_token:token,p_month:activeMonth});data.confirmed=[...(data.confirmed||[]),...(extra.confirmed||[])];data.published=[...(data.published||[]),...(extra.published||[])];const monthSelector=$('monthSelect');monthSelector.innerHTML=months.map(x=>`<option value="${x.month}">${monthLabel(x.month)}${x.is_public?'':' · 비공개'}</option>`).join('');monthSelector.value=activeMonth;$('login').hidden=true;$('app').hidden=false;$('who').textContent=data.name;$('heading').textContent=data.admin?'시프트 관리 대시보드':'근무 가능 시간 신청';$('intro').textContent=data.admin?'직원 신청 내역을 확인하고 각 시간대별 담당자를 확정하세요.':'가능한 시간대를 중복으로 선택한 후 저장해 주세요.';$('staffView').hidden=data.admin;$('adminView').hidden=!data.admin;const expired=closed();const locked=expired||(!data.admin&&Boolean(data.published_at));$('deadlineBar').textContent=(data.is_public?'공개':'비공개')+' · '+(data.published_at&&!data.admin?'확정 시프트 · 직원 수정 불가':(expired?'신청·수정 마감':'신청·수정 가능'))+' · 제출 기한: '+deadlineText(data.deadline)+' (일본 시간)';$('deadlineBar').classList.toggle('closed',locked);if(data.admin){$('adminMonth').value=activeMonth;$('monthPublic').value=String(data.is_public);$('monthDeadline').value=deadlineLocal(data.deadline);renderAdmin()}else renderStaff();}
 let selectedDay=1;
 function renderStaff(){
  selections=new Set(data.availability.map(x=>k(x.day,x.slot)));
@@ -127,7 +127,7 @@ function renderAdmin(){
  $('publishStatus').textContent=data.published_at?'확정 · 직원 공개 중 · 관리자 수정 시 자동 반영':'초안 작성 중 · 직원에게 비공개';
  $('unpublishMonth').disabled=!data.published_at;
  $('publishMonth').textContent=data.published_at?'현재 시프트 다시 확정·공개':'이 달 시프트 확정·직원 공개';
- $('confirmedCount').textContent=`${data.confirmed.length} / ${days.length*3}`;
+ $('confirmedCount').textContent=`${data.confirmed.length}명 / ${days.length*3}개 타임`;
  $('staffTags').innerHTML=data.staff.map(x=>`<div class="staff-manage-row"><div><b>${safe(x.name)}</b><small>${x.is_active===false?'비활성 계정': '활성 계정'} · 비밀번호: ${x.pin_updated_at ? (x.pin_reset_by_admin?'관리자 초기화됨':'직원이 변경함'):'변경 여부 확인 불가 (기존 계정)'}</small></div><div class="staff-manage-actions"><button type="button" class="ghost reset-staff-pin" data-id="${safe(x.id)}" ${x.is_active===false?'disabled':''}>비밀번호 초기화</button><button type="button" class="ghost toggle-staff-active" data-id="${safe(x.id)}" data-active="${x.is_active!==false}">${x.is_active===false?'복구':'직원 삭제'}</button></div></div>`).join('');
  $('staffTags').querySelectorAll('.reset-staff-pin').forEach(b=>b.addEventListener('click',()=>resetStaffPin(b.dataset.id)));
  $('staffTags').querySelectorAll('.toggle-staff-active').forEach(b=>b.addEventListener('click',()=>toggleStaffActive(b.dataset.id,b.dataset.active==='true')));
@@ -145,7 +145,7 @@ function renderAdminCalendar(){
  const cells=days.map(d=>{
   const picked=data.confirmed.filter(x=>x.day===d.day);
   const dow=new Date(Date.UTC(year,month-1,d.day)).getUTCDay();
-  const items=slots.map((slot,i)=>{const who=picked.find(c=>c.slot===slot);return `<span class="admin-cal-shift ${who?'filled':''}"><i class="dot d${i+1}"></i><span>${who?safe(names[who.staff_id]||'직원'):'—'}</span></span>`}).join('');
+  const items=slots.map((slot,i)=>{const people=picked.filter(c=>c.slot===slot);return `<span class="admin-cal-shift ${people.length?'filled':''}"><i class="dot d${i+1}"></i><span>${people.length?people.map(x=>safe(names[x.staff_id]||'직원')).join(' · '):'—'}</span></span>`}).join('');
   return `<button type="button" class="cal-day admin-cal-day ${adminSelectedDay===d.day?'selected':''} ${dow===0?'sunday':''}" data-day="${d.day}" aria-label="${safe(d.label)}, 확정 ${picked.length}명"><b>${d.day}</b><span class="admin-cal-assignments">${items}</span></button>`;
  }).join('');
  $('adminCalendar').innerHTML=headers+blanks+cells;
@@ -153,15 +153,22 @@ function renderAdminCalendar(){
  $('adminSelectedDateTitle').textContent=`${month}월 ${adminSelectedDay}일 (${weekday[new Date(Date.UTC(year,month-1,adminSelectedDay)).getUTCDay()]})`;
  $('adminDaySlots').innerHTML=slots.map((slot,i)=>{
   const eligible=data.availability.filter(a=>a.day===adminSelectedDay&&a.slot===slot&&data.staff.some(s=>s.id===a.staff_id&&s.is_active!==false));
-  const confirmed=data.confirmed.find(c=>c.day===adminSelectedDay&&c.slot===slot);
+  const confirmed=data.confirmed.find(c=>c.day===adminSelectedDay&&c.slot===slot&&!c.is_extra);
+  const extras=data.confirmed.filter(c=>c.day===adminSelectedDay&&c.slot===slot&&c.is_extra);
   const [from,to]=draftTime(adminSelectedDay,slot);
-  const opts=eligible.map(a=>`<option value="${safe(a.staff_id)}" ${confirmed?.staff_id===a.staff_id?'selected':''}>${safe(names[a.staff_id]||'직원')}</option>`).join('');
+  const eligibleIds=new Set(eligible.map(a=>a.staff_id));
+  const isManual=confirmed&&!eligibleIds.has(confirmed.staff_id);
+  const requestedOpts=eligible.filter(a=>!extras.some(x=>x.staff_id===a.staff_id)).map(a=>`<option value="${safe(a.staff_id)}" ${confirmed?.staff_id===a.staff_id&&!isManual?'selected':''}>${safe(names[a.staff_id]||'직원')}</option>`).join('');
+  const manualCurrent=isManual?`<option value="${safe(confirmed.staff_id)}" selected>${safe(names[confirmed.staff_id]||'직원')} · 직접 배정</option>`:'';
   return `<div class="admin-slot-edit"><div class="admin-slot-header"><i class="dot d${i+1}"></i><b>${slot}</b><span class="muted">${eligible.length}명 신청</span></div>
-  <label class="compact-label">배정 직원<select data-day="${adminSelectedDay}" data-slot="${slot}" class="staff-assignee"><option value="">미배정</option>${opts}</select></label>
-  <div class="manual-time-row"><label class="compact-label">시작<input class="start-time" type="time" value="${from}" step="300" aria-label="${slot} 시작 시간"></label><label class="compact-label">종료<input class="end-time" type="time" value="${to}" step="300" aria-label="${slot} 종료 시간"></label><button class="ghost save-time" type="button" data-day="${adminSelectedDay}" data-slot="${slot}">시간 저장</button></div></div>`;
+  <label class="compact-label">신청 직원 배정<select data-day="${adminSelectedDay}" data-slot="${slot}" class="staff-assignee"><option value="">미배정</option>${manualCurrent}<optgroup label="해당 시간대 신청 직원">${requestedOpts}</optgroup></select></label>
+  <div class="extra-assigned-list">${extras.map(x=>`<div class="extra-assigned-person"><span>추가 배정: <b>${safe(names[x.staff_id]||'직원')}</b>${x.manual_override?' · 직접 배정':''}</span><button type="button" class="ghost remove-extra" data-day="${adminSelectedDay}" data-slot="${slot}" data-id="${safe(x.staff_id)}">배정 해제</button></div>`).join('')}</div><div class="manual-time-row"><label class="compact-label">시작<input class="start-time" type="time" value="${from}" step="300" aria-label="${slot} 시작 시간"></label><label class="compact-label">종료<input class="end-time" type="time" value="${to}" step="300" aria-label="${slot} 종료 시간"></label><button class="ghost save-time" type="button" data-day="${adminSelectedDay}" data-slot="${slot}">시간 저장</button></div></div>`;
  }).join('');
  $('adminDaySlots').querySelectorAll('select.staff-assignee').forEach(el=>el.addEventListener('change',()=>confirmCell(el)));
  $('adminDaySlots').querySelectorAll('.save-time').forEach(btn=>btn.addEventListener('click',()=>saveDraftTime(btn)));
+ $('adminDaySlots').querySelectorAll('.remove-extra').forEach(btn=>btn.addEventListener('click',()=>removeExtra(btn)));
+ if(!$('manualAssignPanel').hidden)renderManualAssignChoices();
+ if(!$('extraAssignPanel').hidden)renderExtraChoices();
  renderWeeklySummaries();
 }
 function renderWeeklySummaries(){
@@ -176,7 +183,83 @@ function renderWeeklySummaries(){
   return `<div class="week-summary-row"><div class="week-title">${i+1}주차 <small>${Number(activeMonth.split('-')[1])}/${g[0]} ~ ${Number(activeMonth.split('-')[1])}/${g[g.length-1]}</small></div><div class="week-hours">${lines||'<span class="muted">등록된 직원이 없습니다.</span>'}</div></div>`;
  }).join('');
 }
-async function confirmCell(el){const day=Number(el.dataset.day),slot=el.dataset.slot,chosen=el.value||null;const before=data.confirmed.find(x=>x.day===day&&x.slot===slot)?.staff_id||'';el.disabled=true;msg('adminMsg','관리자 초안 저장 중...');try{await rpc('shift_month_confirm',{p_token:token,p_month:activeMonth,p_day:day,p_slot:slot,p_staff_id:chosen});msg('adminMsg',`${Number(activeMonth.split('-')[1])}/${day} ${slot} ${data.published_at?'확정 일정 변경이 직원 달력에 반영되었습니다.':'초안에 저장했습니다. 직원 화면에는 아직 공개되지 않습니다.'}`,true);await load()}catch(e){msg('adminMsg',e.message);el.value=before}finally{el.disabled=false}}
+async function confirmCell(el){
+ const day=Number(el.dataset.day),slot=el.dataset.slot,chosen=el.value||null;
+ el.disabled=true;msg('adminMsg','관리자 초안 저장 중...');
+ try{
+  await rpc('shift_month_confirm',{p_token:token,p_month:activeMonth,p_day:day,p_slot:slot,p_staff_id:chosen});
+  await load();msg('adminMsg',`${Number(activeMonth.split('-')[1])}/${day} ${slot} ${data.published_at?'직원 확정 달력에 반영되었습니다.':'초안에 저장했습니다. 직원에게는 아직 공개되지 않습니다.'}`,true);
+ }catch(e){msg('adminMsg',e.message);await load()}finally{el.disabled=false}
+}
+
+// Independent manual assignment flow, separate from the ordinary applicant dropdown.
+function renderManualAssignChoices(){
+ const slot=$('manualAssignSlot').value;
+ const current=data.confirmed.filter(c=>c.day===adminSelectedDay&&c.slot===slot);
+ const applied=new Set(data.availability.filter(a=>Number(a.day)===adminSelectedDay&&a.slot===slot).map(a=>a.staff_id));
+ const busy=new Set(data.confirmed.filter(c=>c.day===adminSelectedDay).map(c=>c.staff_id));
+ const available=data.staff.filter(s=>s.is_active!==false&&!applied.has(s.id)&&!busy.has(s.id));
+ $('manualAssignDate').textContent=`${monthLabel(activeMonth)} ${adminSelectedDay}일 · ${slot}`;
+ $('manualAssignStaff').innerHTML='<option value="">직원 선택</option>'+available.map(s=>`<option value="${safe(s.id)}">${safe(s.name)}</option>`).join('');
+ $('submitManualAssign').disabled=!available.length;
+ $('manualAssignHint').textContent=available.length?
+  `${current.length?'기존 배정을 유지하면서 추가합니다. ':''}신청하지 않은 직원에게 근무 가능 여부를 먼저 확인하세요.`:
+  '이 시간대에 직접 배정할 미신청 직원이 없습니다.';
+}
+$('toggleManualAssign').addEventListener('click',()=>{
+ const panel=$('manualAssignPanel');panel.hidden=!panel.hidden;
+ $('toggleManualAssign').setAttribute('aria-expanded',String(!panel.hidden));
+ if(!panel.hidden){$('manualAssignSlot').value='오픈1';renderManualAssignChoices();msg('manualAssignMsg','');}
+});
+$('cancelManualAssign').addEventListener('click',()=>{$('manualAssignPanel').hidden=true;$('toggleManualAssign').setAttribute('aria-expanded','false')});
+$('manualAssignSlot').addEventListener('change',renderManualAssignChoices);
+$('manualAssignPanel').addEventListener('submit',async e=>{
+ e.preventDefault();const id=$('manualAssignStaff').value,slot=$('manualAssignSlot').value,day=adminSelectedDay;
+ if(!id){msg('manualAssignMsg','직원을 선택해 주세요.');return}
+ const staff=data.staff.find(s=>s.id===id);
+ if(!window.confirm(`${monthLabel(activeMonth)} ${day}일 ${slot}에 ${staff?.name||'선택한 직원'}님을 직접 배정할까요? 근무 가능 여부를 직원에게 별도로 확인한 경우에만 진행해 주세요.`))return;
+ const button=$('submitManualAssign');button.disabled=true;
+ try{
+  await rpc('shift_extra_add',{p_token:token,p_month:activeMonth,p_day:day,p_slot:slot,p_staff_id:id,p_manual:true});
+  $('manualAssignPanel').hidden=true;$('toggleManualAssign').setAttribute('aria-expanded','false');
+  await load();msg('adminMsg',`${day}일 ${slot}에 ${staff?.name||'직원'}님을 직접 배정했습니다. ${data.published_at?'직원 확정 달력에도 반영되었습니다.':'확정 전 초안이므로 직원에게는 보이지 않습니다.'}`,true);
+ }catch(err){msg('manualAssignMsg',err.message)}finally{button.disabled=false}
+});
+
+function renderExtraChoices(){
+ const slot=$('extraSlot').value;
+ const busy=new Set(data.confirmed.filter(c=>c.day===adminSelectedDay).map(c=>c.staff_id));
+ const choices=data.staff.filter(s=>s.is_active!==false&&!busy.has(s.id));
+ const requested=new Set(data.availability.filter(a=>Number(a.day)===adminSelectedDay&&a.slot===slot).map(a=>a.staff_id));
+ const yes=choices.filter(s=>requested.has(s.id));const no=choices.filter(s=>!requested.has(s.id));
+ $('extraStaff').innerHTML='<option value="">직원 선택</option>'+(yes.length?'<optgroup label="신청한 직원">'+yes.map(s=>`<option value="${safe(s.id)}">${safe(s.name)}</option>`).join('')+'</optgroup>':'')+(no.length?'<optgroup label="미신청 직원 · 직접 확인 필요">'+no.map(s=>`<option value="${safe(s.id)}">${safe(s.name)} (미신청)</option>`).join('')+'</optgroup>':'');
+ $('extraAssignHint').textContent='기존 배정을 교체하지 않고 추가합니다. 미신청 직원은 별도 확인이 필요합니다.';
+}
+$('toggleExtraAssign').addEventListener('click',()=>{
+ const panel=$('extraAssignPanel');panel.hidden=!panel.hidden;
+ $('toggleExtraAssign').setAttribute('aria-expanded',String(!panel.hidden));
+ if(!panel.hidden){$('extraSlot').value='오픈1';renderExtraChoices();msg('extraAssignMsg','')}
+});
+$('cancelExtraAssign').addEventListener('click',()=>{$('extraAssignPanel').hidden=true;$('toggleExtraAssign').setAttribute('aria-expanded','false')});
+$('extraSlot').addEventListener('change',renderExtraChoices);
+$('extraAssignPanel').addEventListener('submit',async e=>{
+ e.preventDefault();const id=$('extraStaff').value,slot=$('extraSlot').value,day=adminSelectedDay;
+ const employee=data.staff.find(s=>s.id===id);if(!employee){msg('extraAssignMsg','직원을 선택해 주세요.');return}
+ const requested=data.availability.some(a=>Number(a.day)===day&&a.slot===slot&&a.staff_id===id);
+ if(!requested&&!confirm(`${employee.name}님은 이 시간대에 신청하지 않았습니다. 별도 근무 가능 확인을 받았나요?`))return;
+ const btn=$('submitExtraAssign');btn.disabled=true;
+ try{
+  await rpc('shift_extra_add',{p_token:token,p_month:activeMonth,p_day:day,p_slot:slot,p_staff_id:id,p_manual:!requested});
+  $('extraAssignPanel').hidden=true;await load();msg('adminMsg',`${employee.name}님을 ${slot}에 추가 배정했습니다.`,true);
+ }catch(err){msg('extraAssignMsg',err.message)}finally{btn.disabled=false}
+});
+async function removeExtra(btn){
+ const employee=data.staff.find(s=>s.id===btn.dataset.id);
+ if(!confirm(`${employee?.name||'이 직원'}님의 추가 배정을 해제할까요?`))return;
+ btn.disabled=true;
+ try{await rpc('shift_extra_remove',{p_token:token,p_month:activeMonth,p_day:Number(btn.dataset.day),p_slot:btn.dataset.slot,p_staff_id:btn.dataset.id});await load();msg('adminMsg','추가 배정을 해제했습니다.',true)}
+ catch(err){msg('adminMsg',err.message)}finally{btn.disabled=false}
+}
 async function saveDraftTime(btn){
  const day=Number(btn.dataset.day),slot=btn.dataset.slot;
  const container=btn.closest('.admin-slot-edit');
@@ -214,9 +297,18 @@ async function toggleStaffActive(id,wasActive){
  if(!window.confirm(wasActive?`${employee.name} 직원을 비활성화할까요? 로그인은 차단되고 기존 시프트 기록은 유지됩니다. 이미 배정된 근무는 직접 확인·조정해야 합니다.`:`${employee.name} 계정을 다시 활성화할까요?`))return;
  try{await rpc('shift_staff_set_active',{p_token:token,p_staff_id:id,p_active:!wasActive});await load();msg('addMsg',wasActive?`${employee.name}님 계정을 비활성화했습니다. 기존 배정은 관리자 달력에서 확인해 주세요.`:`${employee.name}님 계정을 복구했습니다.`,true)}catch(e){msg('addMsg',e.message)}
 }
+$('addAdminForm').addEventListener('submit',async e=>{
+ e.preventDefault();
+ const name=$('newAdminName').value.trim(),pin=$('newAdminPin').value;
+ if(!/^[0-9]{6,}$/.test(pin)){msg('addAdminMsg','비밀번호는 숫자 6자리 이상으로 설정해 주세요.');return}
+ if(!window.confirm(`${name}님을 전체 관리자 권한으로 추가하시겠습니까?`))return;
+ try{await rpc('shift_add_admin',{p_token:token,p_name:name,p_pin:pin});
+  $('newAdminName').value='';$('newAdminPin').value='';msg('addAdminMsg',`${name} 관리자 계정을 추가했습니다.`,true);
+ }catch(err){msg('addAdminMsg',err.message)}
+});
 $('refresh').addEventListener('click',()=>load().catch(e=>msg('adminMsg',e.message)));
 $('addForm').addEventListener('submit',async e=>{e.preventDefault();msg('addMsg','추가 중...');try{await rpc('shift_add_staff',{p_token:token,p_name:$('newName').value,p_pin:$('newPin').value});$('newName').value='';msg('addMsg','직원이 추가되었습니다.',true);await load()}catch(err){msg('addMsg',err.message)}});
-$('exportCsv').addEventListener('click',()=>{const names=mapStaff();const rows=[['날짜','오픈1','오픈2','마감'],...days.map(d=>[d.label,...slots.map(s=>{const name=names[data.confirmed.find(x=>x.day===d.day&&x.slot===s)?.staff_id]||'';return name?`${name} (${draftTime(d.day,s).join('~')})`:''})])];const csv='\ufeff'+rows.map(r=>r.map(v=>'"'+txt(v).replaceAll('"','""')+'"').join(',')).join('\r\n');const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=`flyingjapan_${activeMonth}_draft_shifts.csv`;a.click();URL.revokeObjectURL(url)});
+$('exportCsv').addEventListener('click',()=>{const names=mapStaff();const rows=[['날짜','오픈1','오픈2','마감'],...days.map(d=>[d.label,...slots.map(s=>{const people=data.confirmed.filter(x=>x.day===d.day&&x.slot===s).map(x=>names[x.staff_id]).filter(Boolean);return people.length?`${people.join(' / ')} (${draftTime(d.day,s).join('~')})`:''})])];const csv='\ufeff'+rows.map(r=>r.map(v=>'"'+txt(v).replaceAll('"','""')+'"').join(',')).join('\r\n');const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=`flyingjapan_${activeMonth}_draft_shifts.csv`;a.click();URL.revokeObjectURL(url)});
 $('pinForm').addEventListener('submit',async e=>{e.preventDefault();try{await rpc('shift_change_pin',{p_token:token,p_new_pin:$('changePin').value});$('changePin').value='';msg('pinMsg','비밀번호가 변경되었습니다.',true)}catch(err){msg('pinMsg',err.message)}});
 $('loginForm').addEventListener('submit',async e=>{e.preventDefault();msg('loginMsg','로그인 중...');try{token=await rpc('shift_login',{p_name:$('username').value.trim(),p_password:$('password').value});sessionStorage.setItem('shiftToken',token);$('password').value='';msg('loginMsg','');await load()}catch(err){msg('loginMsg',err.message)}});
 $('logout').addEventListener('click',showLogin);

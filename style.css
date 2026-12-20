@@ -89,3 +89,17 @@
 
 /* Administrator staff security and account controls */
 .staff-manage-list{display:grid;gap:10px;margin-top:14px}.staff-manage-row{display:flex;justify-content:space-between;align-items:center;gap:12px;border:1px solid var(--line,#dce3ee);border-radius:12px;padding:12px}.staff-manage-row small{display:block;margin-top:4px;color:#64748b;font-size:12px}.staff-manage-actions{display:flex;gap:6px;flex-wrap:wrap}.staff-manage-actions button{font-size:12px;padding:8px 10px}@media(max-width:600px){.staff-manage-row{align-items:stretch;flex-direction:column}.staff-manage-actions button{flex:1}}
+
+/* Separate manager-only direct assignment action */
+.manual-assign-section{margin:14px 0 4px;border-top:1px solid #e2e9f3;padding-top:14px}
+.separate-manual-button{width:100%;border:1px dashed #9db2c9!important;background:#f3f7fc!important;color:#23436b!important;font-weight:750!important;padding:12px 14px!important}
+.manual-assign-panel{margin-top:12px;background:#f7faff;border:1px solid #dce6f1;border-radius:13px;padding:14px;display:grid;gap:10px}
+.manual-assign-panel[hidden]{display:none!important}
+.manual-assign-panel h4{margin:0;font-size:15px}
+.manual-assign-panel label{display:block;font-size:12px;font-weight:650;color:#42556d}
+.manual-assign-panel select{width:100%;margin-top:5px}
+.manual-assign-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+@media(max-width:480px){.manual-assign-actions button{flex:1}}
+
+/* Multiple employees in one shift */
+.extra-assigned-list{display:grid;gap:5px;margin-top:9px}.extra-assigned-person{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#eef6ff;border:1px solid #d5e5f7;border-radius:9px;padding:7px 9px;font-size:12px}.extra-assigned-person button{padding:5px 9px;font-size:11px}.admin-cal-shift>span{white-space:normal;overflow-wrap:anywhere}.admin-cal-day{min-height:90px}
