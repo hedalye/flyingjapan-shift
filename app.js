@@ -31,7 +31,7 @@ async function rpc(fn,params={}){
  return output;
 }
 function showLogin(){data=null;token='';sessionStorage.removeItem('shiftToken');$('app').hidden=true;$('login').hidden=false}
-async function load(){months=await rpc('shift_month_list',{p_token:token});if(!months.length){throw Error('공개된 신청 월이 없습니다. 관리자에게 문의해 주세요.')}if(!months.some(x=>x.month===activeMonth))activeMonth=months[0].month;days=buildDays(activeMonth);data=await rpc('shift_month_view',{p_token:token,p_month:activeMonth});const extra=await rpc('shift_extra_view',{p_token:token,p_month:activeMonth});data.confirmed=[...(data.confirmed||[]),...(extra.confirmed||[])];data.published=[...(data.published||[]),...(extra.published||[])];const monthSelector=$('monthSelect');monthSelector.innerHTML=months.map(x=>`<option value="${x.month}">${monthLabel(x.month)}${x.is_public?'':' · 비공개'}</option>`).join('');monthSelector.value=activeMonth;$('login').hidden=true;$('app').hidden=false;$('who').textContent=data.name;$('heading').textContent=data.admin?'시프트 관리 대시보드':'근무 가능 시간 신청';$('intro').textContent=data.admin?'직원 신청 내역을 확인하고 각 시간대별 담당자를 확정하세요.':'가능한 시간대를 중복으로 선택한 후 저장해 주세요.';$('staffView').hidden=data.admin;$('adminView').hidden=!data.admin;const expired=closed();const locked=expired||(!data.admin&&Boolean(data.published_at));$('deadlineBar').textContent=(data.is_public?'공개':'비공개')+' · '+(data.published_at&&!data.admin?'확정 시프트 · 직원 수정 불가':(expired?'신청·수정 마감':'신청·수정 가능'))+' · 제출 기한: '+deadlineText(data.deadline)+' (일본 시간)';$('deadlineBar').classList.toggle('closed',locked);if(data.admin){$('adminMonth').value=activeMonth;$('monthPublic').value=String(data.is_public);$('monthDeadline').value=deadlineLocal(data.deadline);renderAdmin()}else renderStaff();}
+async function load(){months=await rpc('shift_month_list',{p_token:token});if(!months.length){throw Error('공개된 신청 월이 없습니다. 관리자에게 문의해 주세요.')}if(!months.some(x=>x.month===activeMonth))activeMonth=months[0].month;days=buildDays(activeMonth);data=await rpc('shift_month_view',{p_token:token,p_month:activeMonth});const extra=await rpc('shift_extra_view',{p_token:token,p_month:activeMonth});data.confirmed=[...(data.confirmed||[]),...(extra.confirmed||[])];data.published=[...(data.published||[]),...(extra.published||[])];if(data.admin){try{const aliases=await rpc('shift_staff_sync_names_get',{p_token:token});if(!aliases||typeof aliases!=='object'||Array.isArray(aliases))throw Error('영어 이름 데이터를 확인할 수 없습니다.');data.syncNames=aliases;data.syncNamesError=''}catch(e){data.syncNames=null;data.syncNamesError=e.message}}const monthSelector=$('monthSelect');monthSelector.innerHTML=months.map(x=>`<option value="${x.month}">${monthLabel(x.month)}${x.is_public?'':' · 비공개'}</option>`).join('');monthSelector.value=activeMonth;$('login').hidden=true;$('app').hidden=false;$('who').textContent=data.name;$('heading').textContent=data.admin?'시프트 관리 대시보드':'근무 가능 시간 신청';$('intro').textContent=data.admin?'직원 신청 내역을 확인하고 각 시간대별 담당자를 확정하세요.':'가능한 시간대를 중복으로 선택한 후 저장해 주세요.';$('staffView').hidden=data.admin;$('adminView').hidden=!data.admin;const expired=closed();const locked=expired||(!data.admin&&Boolean(data.published_at));$('deadlineBar').textContent=(data.is_public?'공개':'비공개')+' · '+(data.published_at&&!data.admin?'확정 시프트 · 직원 수정 불가':(expired?'신청·수정 마감':'신청·수정 가능'))+' · 제출 기한: '+deadlineText(data.deadline)+' (일본 시간)';$('deadlineBar').classList.toggle('closed',locked);if(data.admin){$('adminMonth').value=activeMonth;$('monthPublic').value=String(data.is_public);$('monthDeadline').value=deadlineLocal(data.deadline);renderAdmin()}else renderStaff();}
 let selectedDay=1;
 function renderStaff(){
  selections=new Set(data.availability.map(x=>k(x.day,x.slot)));
@@ -128,14 +128,58 @@ function renderAdmin(){
  $('unpublishMonth').disabled=!data.published_at;
  $('publishMonth').textContent=data.published_at?'현재 시프트 다시 확정·공개':'이 달 시프트 확정·직원 공개';
  $('confirmedCount').textContent=`${data.confirmed.length}명 / ${days.length*3}개 타임`;
- $('staffTags').innerHTML=data.staff.map(x=>`<div class="staff-manage-row"><div><b>${safe(x.name)}</b><small>${x.is_active===false?'비활성 계정': '활성 계정'} · 비밀번호: ${x.pin_updated_at ? (x.pin_reset_by_admin?'관리자 초기화됨':'직원이 변경함'):'변경 여부 확인 불가 (기존 계정)'}</small></div><div class="staff-manage-actions"><button type="button" class="ghost reset-staff-pin" data-id="${safe(x.id)}" ${x.is_active===false?'disabled':''}>비밀번호 초기화</button><button type="button" class="ghost toggle-staff-active" data-id="${safe(x.id)}" data-active="${x.is_active!==false}">${x.is_active===false?'복구':'직원 삭제'}</button></div></div>`).join('');
- $('staffTags').querySelectorAll('.reset-staff-pin').forEach(b=>b.addEventListener('click',()=>resetStaffPin(b.dataset.id)));
- $('staffTags').querySelectorAll('.toggle-staff-active').forEach(b=>b.addEventListener('click',()=>toggleStaffActive(b.dataset.id,b.dataset.active==='true')));
+ renderStaffManagement();
  const sel=$('filterStaff'),previous=sel.value;
  sel.innerHTML='<option value="all">전체 직원</option>'+data.staff.filter(x=>x.is_active!==false).map(x=>`<option value="${safe(x.id)}">${safe(x.name)}</option>`).join('');
  sel.value=[...sel.options].some(o=>o.value===previous)?previous:'all';
  if(!days.some(d=>d.day===adminSelectedDay))adminSelectedDay=1;
  renderAdminCalendar();renderDetails();
+}
+// Administrator-managed English integration names. Login names are untouched.
+function normalizedSyncName(value){
+ const name=String(value||'').normalize('NFKC').trim().toUpperCase();
+ if(!/^[A-Z][A-Z0-9 ._-]{0,49}$/.test(name))throw Error('영어 표시 이름은 영문으로 시작하는 1~50자이며 숫자, 공백, 마침표, 하이픈, 밑줄을 사용할 수 있습니다.');
+ return name;
+}
+function missingSyncNames(){
+ return data.staff.filter(s=>s.is_admin!==true&&s.is_active!==false&&!data.syncNames?.[s.id]);
+}
+function renderStaffManagement(){
+ const ready=data.syncNames!==null&&data.syncNames!==undefined;
+ const missing=ready?missingSyncNames():[];
+ $('syncNamesStatus').classList.toggle('warning',!ready||missing.length>0);
+ $('syncNamesStatus').textContent=ready?(missing.length?'영어 이름 미등록 활성 직원 '+missing.length+'명 · 이름 등록 후 구글 시트와 캘린더에 자동 반영됩니다.':'활성 직원의 영어 이름 등록이 완료되었습니다.'):'영어 이름 연결을 확인할 수 없습니다. 기존 시프트 기능은 사용 가능합니다. DB 연결을 확인해 주세요.';
+ $('newSyncName').disabled=!ready;
+ $('addForm').querySelector('button.primary').disabled=!ready;
+ $('staffTags').innerHTML=data.staff.map(x=>{
+  const alias=ready?data.syncNames[x.id]||'':'';
+  const editable=x.is_admin!==true;
+  const active=x.is_active!==false;
+  const status=active?'활성 계정':'비활성 계정';
+  const pinStatus=x.pin_updated_at?(x.pin_reset_by_admin?'관리자 초기화됨':'직원이 변경함'):'변경 여부 확인 불가 (기존 계정)';
+  const nameEditor=editable?'<form class="sync-name-editor" data-id="'+safe(x.id)+'"><label>구글 시트·캘린더 영어 이름<input class="sync-name-input english-name-input" data-dirty="false" aria-label="'+safe(x.name)+' 영어 표시 이름" value="'+safe(alias)+'" placeholder="ENGLISH NAME" maxlength="50" required '+(ready?'':'disabled')+'></label><button type="submit" class="ghost sync-name-save" '+(ready?'':'disabled')+'>저장</button>'+(ready&&!alias?'<span class="sync-name-pending">미등록</span>':'')+'</form>':'';
+  return '<div class="staff-manage-row"><div class="staff-manage-info"><b>'+safe(x.name)+'</b><small>'+status+' · 비밀번호: '+pinStatus+'</small></div>'+nameEditor+'<div class="staff-manage-actions"><button type="button" class="ghost reset-staff-pin" data-id="'+safe(x.id)+'" '+(active?'':'disabled')+'>비밀번호 초기화</button><button type="button" class="ghost toggle-staff-active" data-id="'+safe(x.id)+'" data-active="'+active+'">'+(active?'직원 삭제':'복구')+'</button></div></div>';
+ }).join('');
+ $('staffTags').querySelectorAll('.sync-name-input').forEach(input=>input.addEventListener('input',()=>{input.dataset.dirty='true'}));
+ $('staffTags').querySelectorAll('.sync-name-editor').forEach(form=>form.addEventListener('submit',saveSyncName));
+ $('staffTags').querySelectorAll('.reset-staff-pin').forEach(b=>b.addEventListener('click',()=>resetStaffPin(b.dataset.id)));
+ $('staffTags').querySelectorAll('.toggle-staff-active').forEach(b=>b.addEventListener('click',()=>toggleStaffActive(b.dataset.id,b.dataset.active==='true')));
+}
+async function saveSyncName(e){
+ e.preventDefault();
+ const form=e.currentTarget,input=form.querySelector('.sync-name-input'),btn=form.querySelector('button'),id=form.dataset.id;
+ if(!data?.admin||!data.syncNames)return;
+ try{
+  const displayName=normalizedSyncName(input.value),employee=data.staff.find(s=>s.id===id);
+  btn.disabled=true;
+  const saved=await rpc('shift_staff_sync_name_set',{p_token:token,p_staff_id:id,p_display_name:displayName});
+  data.syncNames[id]=saved;
+  input.value=saved;input.dataset.dirty='false';
+  const pending=form.querySelector('.sync-name-pending');if(pending)pending.remove();
+  const missing=missingSyncNames();$('syncNamesStatus').classList.toggle('warning',missing.length>0);
+  $('syncNamesStatus').textContent=missing.length?'영어 이름 미등록 활성 직원 '+missing.length+'명 · 이름 등록 후 구글 시트와 캘린더에 자동 반영됩니다.':'활성 직원의 영어 이름 등록이 완료되었습니다.';
+  msg('addMsg',(employee?.name||'직원')+'님의 영어 표시 이름 '+saved+' 저장 완료. 확정 시프트에 자동 반영됩니다.',true);
+ }catch(err){msg('addMsg',err.message)}finally{btn.disabled=false}
 }
 function renderAdminCalendar(){
  const names=mapStaff();const [year,month]=activeMonth.split('-').map(Number);
@@ -269,7 +313,9 @@ async function saveDraftTime(btn){
  try{await rpc('shift_draft_time_save',{p_token:token,p_month:activeMonth,p_day:day,p_slot:slot,p_start:from,p_end:to});await load();msg('adminMsg',`${day}일 ${slot} ${from}~${to} ${data.published_at?'확정 일정에 반영되었습니다.':'초안에 저장되었습니다.'}`,true)}catch(e){msg('adminMsg',e.message)}finally{btn.disabled=false}
 }
 $('publishMonth').addEventListener('click',async()=>{
- if(!window.confirm(`${monthLabel(activeMonth)}의 시프트를 직원에게 확정·공개할까요? 확정 이후 직원은 신청 내용을 직접 수정할 수 없으며, 관리자 변경사항은 직원 달력과 예상 급여에 자동 반영됩니다.`))return;
+ const missing=activeMonth>='2027-02'&&data.syncNames?missingSyncNames():[];
+ const warning=activeMonth>='2027-02'&&(!data.syncNames||missing.length)?'\n\n영어 이름이 등록되지 않은 직원이 있거나 연결을 확인할 수 없습니다. 직원 공개는 가능하지만, 구글 시트·캘린더 자동 연동은 문제 해결 후 진행됩니다.':'';
+ if(!window.confirm(monthLabel(activeMonth)+'의 시프트를 직원에게 확정·공개할까요? 확정 이후 직원은 신청 내용을 직접 수정할 수 없으며, 관리자 변경사항은 직원 달력과 예상 급여에 자동 반영됩니다.'+warning))return;
  const btn=$('publishMonth');btn.disabled=true;
  try{await rpc('shift_month_publish',{p_token:token,p_month:activeMonth});await load();msg('adminMsg','확정 시프트를 직원에게 공개했습니다.',true)}catch(e){msg('adminMsg',e.message)}finally{btn.disabled=false}
 });
@@ -307,7 +353,13 @@ $('addAdminForm').addEventListener('submit',async e=>{
  }catch(err){msg('addAdminMsg',err.message)}
 });
 $('refresh').addEventListener('click',()=>load().catch(e=>msg('adminMsg',e.message)));
-$('addForm').addEventListener('submit',async e=>{e.preventDefault();msg('addMsg','추가 중...');try{await rpc('shift_add_staff',{p_token:token,p_name:$('newName').value,p_pin:$('newPin').value});$('newName').value='';msg('addMsg','직원이 추가되었습니다.',true);await load()}catch(err){msg('addMsg',err.message)}});
+$('addForm').addEventListener('submit',async e=>{
+ e.preventDefault();const btn=$('addForm').querySelector('button.primary');if(!data?.admin||!data.syncNames)return;
+ try{const displayName=normalizedSyncName($('newSyncName').value);btn.disabled=true;msg('addMsg','추가 중...');
+ await rpc('shift_add_staff_with_sync_name',{p_token:token,p_name:$('newName').value.trim(),p_pin:$('newPin').value,p_display_name:displayName});
+ $('newName').value='';$('newSyncName').value='';await load();msg('addMsg','직원 및 영어 표시 이름을 등록했습니다.',true)
+ }catch(err){msg('addMsg',err.message)}finally{btn.disabled=!data?.syncNames}
+});
 $('exportCsv').addEventListener('click',()=>{const names=mapStaff();const rows=[['날짜','오픈1','오픈2','마감'],...days.map(d=>[d.label,...slots.map(s=>{const people=data.confirmed.filter(x=>x.day===d.day&&x.slot===s).map(x=>names[x.staff_id]).filter(Boolean);return people.length?`${people.join(' / ')} (${draftTime(d.day,s).join('~')})`:''})])];const csv='\ufeff'+rows.map(r=>r.map(v=>'"'+txt(v).replaceAll('"','""')+'"').join(',')).join('\r\n');const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=`flyingjapan_${activeMonth}_draft_shifts.csv`;a.click();URL.revokeObjectURL(url)});
 $('pinForm').addEventListener('submit',async e=>{e.preventDefault();try{await rpc('shift_change_pin',{p_token:token,p_new_pin:$('changePin').value});$('changePin').value='';msg('pinMsg','비밀번호가 변경되었습니다.',true)}catch(err){msg('pinMsg',err.message)}});
 $('loginForm').addEventListener('submit',async e=>{e.preventDefault();msg('loginMsg','로그인 중...');try{token=await rpc('shift_login',{p_name:$('username').value.trim(),p_password:$('password').value});sessionStorage.setItem('shiftToken',token);$('password').value='';msg('loginMsg','');await load()}catch(err){msg('loginMsg',err.message)}});
@@ -315,4 +367,4 @@ $('logout').addEventListener('click',showLogin);
 if(token){load().catch(()=>showLogin())}else if(!configured())msg('loginMsg','사이트 데이터베이스가 아직 연결되지 않았습니다. README.md 설정 안내를 확인해 주세요.');
 
 // Admin draft + employee published schedule refresh. Avoid overwriting active edits.
-setInterval(()=>{if(!token||!data||document.hidden)return;const focused=document.activeElement;if(focused?.matches('input,textarea,select'))return;if(!data.admin&&!data.published_at)return;load().catch(e=>{if(data?.admin)msg('adminMsg',e.message)});},20000);
+setInterval(()=>{if(!token||!data||document.hidden)return;const focused=document.activeElement;if(focused?.matches('input,textarea,select')||document.querySelector('.sync-name-input[data-dirty="true"]'))return;if(!data.admin&&!data.published_at)return;load().catch(e=>{if(data?.admin)msg('adminMsg',e.message)});},20000);
