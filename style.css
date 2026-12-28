@@ -84,7 +84,7 @@ header .wrap {
 }
 .brand b {
   padding: 7px;
-  background: #2558d9;
+  background: #3d67b0;
   color: white;
   border-radius: 10px;
 }
@@ -138,9 +138,9 @@ small,
 }
 .primary,
 .active {
-  background: #2558d9;
+  background: #3d67b0;
   color: white;
-  border-color: #2558d9;
+  border-color: #3d67b0;
 }
 .full {
   width: 100%;
@@ -148,7 +148,7 @@ small,
 .link {
   background: transparent;
   border: 0;
-  color: #2858bd;
+  color: #30599e;
   padding: 6px;
   font-size: 12px;
 }
@@ -167,7 +167,7 @@ small,
   font-size: 16px;
 }
 .tabs .active {
-  color: #2558d9;
+  color: #3d67b0;
   border-bottom: 3px solid;
 }
 .bar {
@@ -249,7 +249,7 @@ small,
   height: 7px;
   display: inline-block;
   flex-shrink: 0;
-  background: #4383ea;
+  background: #3d67b0;
 }
 .d1 {
   background: #16a988;
@@ -379,11 +379,11 @@ dialog p {
   font-size: 13px;
 }
 .feature h3 {
-  color: #2558d9;
+  color: #3d67b0;
 }
 .feature p[lang] {
   font-size: 12px;
-  color: #567197;
+  color: #5e6570;
   border-top: 1px solid #d9e4f5;
   padding-top: 10px;
 }
@@ -432,7 +432,7 @@ dialog p {
   padding: 4px 0;
   text-align: center;
   background: #e7efff;
-  color: #285fc6;
+  color: #31599c;
   font-weight: 650;
 }
 .s1 {
@@ -600,3 +600,55 @@ dialog p {
     grid-template-columns: 1fr;
   }
 }
+.fjlogo{display:block;width:155px;height:auto;max-width:100%}
+.reportlogo{margin:24px 0 18px}
+header{border-top:4px solid #3d67b0}
+body:has(#login:not([hidden])){background:linear-gradient(130deg,#e1ebfb 0%,#f6f9ff 48%,#e4edfc 100%);min-height:100svh;display:grid;place-items:center;padding:24px 0}
+body:has(#login:not([hidden])) :is(header,footer){display:none}
+body:has(#login:not([hidden])) main{width:100%;margin:0!important}
+#login{position:relative;overflow:hidden;margin:auto;max-width:416px;padding:44px 38px 38px;border-radius:24px;border:1px solid #dce6f5;box-shadow:0 22px 70px #244a8c17}
+#login:before,#login:after{content:"";position:absolute;top:-28px;right:18px;width:20px;height:118px;border-radius:6px;background:#e7effc;transform:rotate(45deg)}
+#login:after{right:-15px;background:#d3e2fa}
+#login .fjlogo{width:196px;margin-bottom:14px}
+.eyebrow{color:#42649c;font-size:10px;letter-spacing:1.65px;font-weight:700}
+#login h1{font-size:24px;letter-spacing:-1px;margin:36px 0 22px}
+#login label{font-size:14px;font-weight:600;color:#314660;margin:16px 0}
+#login input{padding:0 14px;height:49px;background:#f9fbff;font-weight:400;border-radius:11px}
+#login input::placeholder{color:#687d9c}
+#login button{height:50px;margin-top:10px;font-size:16px;border-radius:12px}
+:focus-visible{outline:3px solid #92b6ed;outline-offset:2px}
+@media(max-width:500px){#login{padding:34px 22px 26px}#login .fjlogo{width:165px}.fjlogo{width:127px}header .wrap{min-height:60px}#username::placeholder{font-size:12px}}
+.staff .requestsText{height:108px;min-height:108px;max-height:108px;resize:none;overflow-y:auto;overflow-wrap:anywhere;white-space:pre-wrap;overscroll-behavior:contain}
+.staff p.requestsText{height:auto;min-height:0}
+.passwordArea,.selectAll{min-height:54px;font-size:17px;font-weight:700;border-radius:13px;color:#30599e;border-color:#bbcef0}
+.passwordArea{margin:24px auto 6px;background:#fff;display:block}
+.selectAll{background:#eaf2ff;margin:4px 0 16px}
+.selectDates{flex:1;min-height:48px;font-size:16px}
+.dayActions{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.dayActions button{min-height:46px}
+.clearDay{border:none;color:#506889;padding:8px}
+.staff .actions{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:10px;width:100%;margin-top:16px}
+.staff .actions button{width:100%;min-height:54px;border-radius:13px;font-size:17px;font-weight:700;padding:10px 6px}
+.staff .actions .secondary{background:white;color:#30599e;border-color:#bbcef0}
+.deadline{margin:15px 0;padding:16px 20px;background:#e7effc;border-radius:15px;color:#354f79}
+.deadline strong{font-size:21px;color:#234e96}
+.deadline input,.deadline button{min-height:52px;font-size:17px;border-radius:11px}
+.deadline button{min-width:155px;font-weight:700}
+.deadline input{padding-inline:16px}
+.weeknav{display:flex;flex-wrap:wrap;gap:6px;margin:16px 0 22px}
+.weeknav span{width:12px}
+#closeReq{margin-left:auto}
+.byPerson{padding:17px 8px;border-top:1px solid #e1e7f1;font-size:16px;line-height:1.85;word-spacing:4px}
+.byPerson b{display:block;font-size:18px;color:#30599e;margin-bottom:3px}
+.byPerson span{display:inline-block;width:54px;font-variant-numeric:tabular-nums}
+.savedFlag{color:#865410;background:#fff1d4;padding:4px 8px;border-radius:6px;font-weight:600;font-size:13px}
+@media(max-width:640px){.byPerson{grid-template-columns:1fr}.deadline .group>*{width:100%}}
+.assignedRow{display:flex;align-items:stretch;gap:6px;margin:6px 0}
+.assignedRow .staffbtn{margin:0;min-width:0;flex:1}
+.hourBtn{color:#30599e;padding:7px 11px;font-size:13px}
+.hourPair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.hourPair label{margin:8px 0}
+.editextra select,.editextra input{width:100%;margin-top:8px}
+.editextra button.full{background:#3d67b0;color:white;min-height:44px;font-size:15px}
+.exceptionTime{color:#28529a;font-weight:650;font-size:11px;white-space:nowrap}
+.cell .line{flex-wrap:wrap;overflow-wrap:anywhere}

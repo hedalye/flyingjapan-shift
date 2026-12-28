@@ -110,7 +110,7 @@ const btn = (t, js, c = "") =>
     '<button type="button" class="' +
     c +
     '" onclick="act(async()=>{' +
-    js +
+    safe(js) +
     '})">' +
     t +
     "</button>",
@@ -183,12 +183,13 @@ function logout() {
   busy = false;
   win?.close();
   sessionStorage.removeItem("shiftToken");
+  sessionStorage.removeItem("shiftLoginName");
   location.reload();
 }
 function menu() {
   if (!R.admin)
     return pop(
-      row("<h2>" + safe(R.name) + "</h2>", btn("닫기", "shut()", "link")) +
+      row("<h2>" + safe(R.displayName) + "</h2>", btn("닫기", "shut()", "link")) +
         btn("로그아웃", "logout()", "full"),
     );
   passwordDialog();
@@ -225,12 +226,13 @@ async function load() {
     D = 1;
   }
   R = response;
+  R.displayName = R.people?.find(person=>person.id===R.id)?.name || sessionStorage.getItem("shiftLoginName") || R.name;
   first = date(M);
   N = date(iso(first + 32).slice(0, 7)) - first;
   W = mon(first);
   weeks = seq(Math.ceil((N + first - W) / 7)).map((i) => W + i * 7);
   $("login").hidden = true;
-  $("user").innerHTML = btn(safe(R.name) + " ▾", "menu()", "link");
+  $("user").innerHTML = btn(safe(R.displayName) + " ▾", "menu()", "link");
   if (!R.admin) {
     draft = R.pending || {
       slots: R.avail,
@@ -373,7 +375,7 @@ function admin() {
           (R.deadline ? deadlineLocal(R.deadline) : "") +
           '">' +
           btn(
-            R.public ? "변경" : "저장·신청 시작",
+            R.public ? "마감일 변경" : "저장·신청 시작",
             "await deadline()",
             "primary",
           ),
@@ -391,7 +393,7 @@ function admin() {
               '<span class="line">' +
               dot(s) +
               "<span>" +
-              (assigned(d, s).map(name).join(" · ") || "—") +
+              (assigned(d, s).map(id=>assignmentName(d,s,id)).join("<br>") || "—") +
               "</span></span>",
           )
           .join(""),
@@ -408,6 +410,43 @@ function admin() {
     summary()
   );
 }
+function assignmentName(d,s,id){
+ const l=monthRows().find(l=>l.d===d&&l.s===s&&l.who===id);
+ if(!l)return name(id);
+ const actual=l.a.slice(0,5)+"–"+l.b.slice(0,5);
+ return name(id)+(actual===timing(d,s).join("–")?"":' <small class="exceptionTime">'+actual+'</small>');
+}
+function hoursButton(i,id){
+ return btn("시간", "personTime("+i+",'"+id+"')","hourBtn");
+}
+function timeFields(prefix,i=0,range=timing(D,slots[i])){
+ return '<div class="hourPair">'+field("시작",prefix+"A",range[0],"time")+field("종료",prefix+"B",range[1],"time")+'</div>';
+}
+function resetHours(prefix){
+ const [a,b]=timing(D,slots[+$(prefix).value]);
+ $(prefix+"A").value=a;$(prefix+"B").value=b;
+}
+function getHours(prefix){
+ const a=$(prefix+"A").value,b=$(prefix+"B").value;
+ if(!a||!b||a>=b)throw Error("시작과 종료 시간을 확인해 주세요.");
+ return {a,b}
+}
+function personTime(i,id){
+ const l=monthRows().find(l=>l.d===D&&l.who===id&&l.s===slots[i]);
+ const range=l?[l.a.slice(0,5),l.b.slice(0,5)]:timing(D,slots[i]);
+ pop("<h2>"+name(id)+" · "+D+"일 "+names[i]+"</h2>"+timeFields("one",i,range)+
+ btn("기본 시간 적용","resetPerson("+i+")","link")+
+ row(btn("취소","shut()"),btn(l?"시간 저장":"배정하기","await assignPerson("+i+",'"+id+"','"+(l?"edit_one":"assign_one")+"','one')","primary")));
+}
+function resetPerson(i){const [a,b]=timing(D,slots[i]);$("oneA").value=a;$("oneB").value=b}
+async function assignPerson(i,id,op,prefix){
+ if(!id)throw Error("미신청 직원을 선택해 주세요.");
+ const t=getHours(prefix);
+ await change(op,{id,d:D,s:slots[i],...t});
+ note(nameText(id)+" · "+t.a+"–"+t.b+" 저장됨")
+}
+function nameText(id){return who(id)?.en||who(id)?.name||""}
+async function assignExtra(){await assignPerson(+$("extra").value,$("extraName").value,"assign_one","extra")}
 function editor() {
   let html = nav(
     "<h2>" +
@@ -427,7 +466,7 @@ function editor() {
       '<div class="slot">' +
       row(
         "<b>" + dot(s) + " " + names[i] + "</b>",
-        btn(a + "–" + b + " 변경", "timeEdit(" + i + ")", "link"),
+        btn(a + "–" + b + " 기본 시간 변경", "timeEdit(" + i + ")", "link"),
       );
     html +=
       asked
@@ -436,9 +475,9 @@ function editor() {
             sel = ids.includes(id),
             other = monthRows().some((l) => l.who === id && l.d === D && !sel),
             disabled = !sel && (other || n >= 5 || h + min(b) - min(a) > 1800);
-          return btn(
+          return '<div class="assignedRow">'+btn(
             row(
-              "<b>" + name(id) + "</b>",
+              "<b>" + assignmentName(D,s,id) + "</b>",
               "<small>" +
                 n +
                 "회 · " +
@@ -455,18 +494,18 @@ function editor() {
             ),
             `await toggle(${i},'${id}')`,
             "staffbtn " + (sel ? "chosen" : ""),
-          ).replace("<button ", disabled ? "<button disabled " : "<button ");
+          ).replace("<button ", disabled ? "<button disabled " : "<button ")+(other||(!sel&&n>=5)?"":hoursButton(i,id))+"</div>";
         })
         .join("") || "<small>신청자 없음</small>";
     html +=
       ids
         .filter((id) => !asked.includes(id))
         .map((id) =>
-          btn(
-            name(id) + " · 직접 배정 ×",
+          '<div class="assignedRow">'+btn(
+            assignmentName(D,s,id) + " · 배정 해제 ×",
             `await toggle(${i},'${id}')`,
             "staffbtn chosen",
-          ),
+          )+hoursButton(i,id)+"</div>",
         )
         .join("") + "</div>";
   });
@@ -481,19 +520,19 @@ function editor() {
     html +
     fold(
       "미신청 직원 배정",
-      select("extra").replace("<select", '<select onchange="extras()"') +
-        '<select id="extraName"></select>' +
+      select("extra").replace("<select", '<select onchange="extras();resetHours(\'extra\')"') +
+        '<select id="extraName"></select>' + timeFields("extra")+
         btn(
           "배정하기",
-          'if($("extraName").value)await toggle(+$("extra").value,$("extraName").value)',
+          'await assignExtra()',
           "secondary full",
         ),
       "editextra",
     ) +
     fold(
-      "다른 이름 직접 입력",
-      select("manual") +
-        '<input id="manualName" placeholder="영어 이름">' +
+      "직접 입력",
+      select("manual").replace("<select",'<select onchange="resetHours(\'manual\')"') +
+        '<input id="manualName" placeholder="영어 이름">' +timeFields("manual")+
         btn("직접 배정", "await manualAdd()", "secondary full"),
       "editextra",
     ) +
@@ -542,7 +581,7 @@ async function manualAdd() {
     throw Error("영어 이름을 확인해 주세요.");
   if (monthRows().some((l) => l.d === D && who(l.who).en === nm))
     throw Error("이미 배정된 직원입니다.");
-  await change("toggle", { d: D, s: slots[+$("manual").value], name: nm });
+  await change("assign_one", { d: D, s: slots[+$("manual").value], name: nm,...getHours("manual") });note(nm+" 배정 완료");
 }
 function timeEdit(i) {
   let [a, b] = timing(D, slots[i]);
@@ -552,7 +591,7 @@ function timeEdit(i) {
       "일 " +
       names[i] +
       "</h2>" +
-      field("시작", "a", a, "time") +
+      "<p>개별 시간이 지정된 직원은 그대로 유지됩니다.</p>"+field("시작", "a", a, "time") +
       field("종료", "b", b, "time") +
       row(
         btn("취소", "shut()"),
@@ -658,7 +697,7 @@ function summary() {
       req.push(
         tr([
           name(id),
-          pf ? "제출" : "미제출",
+          submission(id),
           new Set(a.map((x) => x.d)).size,
           a.length,
           n,
@@ -706,15 +745,37 @@ function summary() {
     )
   );
 }
+let reportMode="text";
+function submission(id){
+ const sent=!!R.prefs[id]||R.avail.some(a=>a.id===id);
+ return R.saved_ids?.includes(id)?'<span class="savedFlag">'+(sent?'제출 후 수정 중':'임시 저장')+'</span>':sent?'제출 완료':'미제출'
+}
+function reportText(){
+ const month=Number(M.slice(5));
+ return R.people.filter(p=>!p.manual&&!p.is_admin).map(p=>{
+   const rows=[];
+   for(let d=1;d<=N;d++){
+     if(week>=0 && mon(first+d-1)!==weeks[week]) continue;
+     const chosen=slots.filter(s=>avail(d,s).includes(p.id));
+     if(chosen.length) rows.push('<div><span>'+month+'/'+d+'</span> '+chosen.join(' ')+'</div>');
+   }
+   return rows.length?'<section class="byPerson"><b>'+name(p.id)+'</b>'+rows.join('')+'</section>':'';
+ }).join('') || '<p>선택한 기간에 제출된 신청이 없습니다.</p>';
+}
 function openRequests() {
   week = -1;
   try {
     win = window.open("", "fj6requests", "popup,width=1100,height=830");
     if (win) {
-      win.document.head.innerHTML =
-        '<title>FLYING JAPAN 신청 현황</title><link rel="stylesheet" href="' +
-        safe(new URL("style.css?v=6.1", location.href).href) +
-        '">';
+      win.document.open();
+      win.document.write('<!doctype html><html lang="ko"><head><meta charset="utf-8">'+
+        '<title>FLYING JAPAN 신청 현황</title></head><body></body></html>');
+      win.document.close();
+      try{
+        const sheet=win.document.createElement('style');
+        sheet.textContent=Array.from(document.styleSheets[0].cssRules,r=>r.cssText).join("\n");
+        win.document.head.append(sheet);
+      }catch{}
       win.focus();
     }
   } catch {
@@ -729,9 +790,11 @@ function requests() {
   let target = win && !win.closed ? win.document.body : $("fallback");
   if (!target || target.hidden) return;
   let html =
+    (target === $("fallback") ? "" : '<img class="fjlogo reportlogo" alt="FLYING JAPAN" src="'+'data:image/png;base64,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'+'">') +
     "<h2>" +
     monthLabel(M) +
     ' 전체 신청 현황</h2><div class="weeknav">' +
+ ['text','table'].map((mode,j)=>'<button data-mode="'+mode+'" class="'+(mode===reportMode?'active':'')+'">'+(j?'주별 표':'직원별 텍스트')+'</button>').join('')+'<span></span>' +
     [-1, ...weeks.keys()]
       .map(
         (i) =>
@@ -745,7 +808,7 @@ function requests() {
       )
       .join("") +
     '<button id="closeReq">닫기</button></div>';
-  weeks.forEach((w, i) => {
+  if(reportMode==="text")html+=reportText();else weeks.forEach((w, i) => {
     if (week >= 0 && week !== i) return;
     let ds = seq(7).map((j) => w + j - first + 1);
     html +=
@@ -773,6 +836,7 @@ function requests() {
       );
   });
   target.innerHTML = box('<div class="requests">' + html + "</div>");
+  target.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{reportMode=b.dataset.mode;requests()});
   target.querySelectorAll("[data-w]").forEach(
     (b) =>
       (b.onclick = () => {
@@ -932,6 +996,7 @@ async function saveProfile(id) {
   });
 }
 function guide(newLogin = false) {
+  const jp = text=>newLogin ? text : "";
   let update = newLogin || M === "2027-02";
   let features = [
     [
@@ -952,13 +1017,13 @@ function guide(newLogin = false) {
     [
       "시프트 제출",
       "<b>시프트 제출 버튼을 눌러야 관리자가 신청 내역을 확인할 수 있습니다.</b> 제출 후에도 신청 기간 내에는 자유롭게 수정할 수 있습니다.",
-      "<b>「시프트 제출（シフト提出）」を押すと、管理者が申請内容を確認できます。</b> 申請期間内は提出後も修正できます。",
+      "「시프트 제출（シフト提出）」を押すと、管理者が申請内容を確認できます。 申請期間内は提出後も修正できます。",
     ],
   ];
   pop(
     (update
-      ? "<small>WHAT’S NEW</small><h2>시프트 신청 기능이 업데이트되었습니다.</h2><p>새롭게 추가된 기능을 확인해 주세요.<br><small>新しく追加された機能をご確認ください。</small></p>"
-      : "<small>USER GUIDE</small><h2>시프트 이용 안내</h2><small>シフト申請のご利用ガイド</small>") +
+      ? "<small>WHAT’S NEW</small><h2>시프트 신청 기능이 업데이트되었습니다.</h2><p>새롭게 추가된 기능을 확인해 주세요."+jp("<br><small>新しく追加された機能をご確認ください。</small>")+"</p>"
+      : "<small>USER GUIDE</small><h2>시프트 이용 안내</h2>") +
       features
         .map(
           ([t, k, j], i) =>
@@ -968,9 +1033,7 @@ function guide(newLogin = false) {
             t +
             "</h3><p>" +
             k +
-            '</p><p lang="ja">' +
-            j +
-            "</p></section>",
+            '</p>'+jp('<p lang="ja">'+j+'</p>')+'</section>',
         )
         .join("") +
       '<div class="bottom">' +
@@ -991,8 +1054,7 @@ function staff() {
   let h =
     row(
       btn("ⓘ 이용 안내", "guide()", "link"),
-      btn("비밀번호 변경", "passwordDialog()", "link") +
-        btn("이번 달", `await today()`, "link"),
+      btn("이번 달", `await today()`, "link"),
     ) + nav("<h1>" + monthLabel(M) + "</h1>", "move");
   if (pub)
     h +=
@@ -1025,7 +1087,7 @@ function staff() {
             ["선택한 시간대", draft.slots.length + "개"],
           ]
         : [];
-  h +=
+  const statsBox =
     '<div class="stats">' +
     stats
       .map(
@@ -1034,6 +1096,7 @@ function staff() {
       )
       .join("") +
     "</div>";
+  if (pub) h += statsBox;
   let cal = grid((d) => {
     let a = choices(d),
       content = pub
@@ -1050,9 +1113,7 @@ function staff() {
               ),
             )
             .join("")
-        : a.length === 3
-          ? tag("", "전체")
-          : a
+        : slots.filter(s=>a.includes(s))
               .map((s) =>
                 tag(s, baseTimes[s].map((x) => x.slice(0, 2)).join("–")),
               )
@@ -1087,6 +1148,7 @@ function staff() {
           )
         : ""),
   );
+  if (!pub && R.open) h += statsBox;
   if (can)
     h +=
       box(
@@ -1101,11 +1163,11 @@ function staff() {
                 "</option>",
             )
             .join("") +
-          '</select></label><label>기타 요청사항<textarea rows="3" maxlength="1500" oninput="draft.notes=this.value;dirty=true">' +
+          '</select></label><label>기타 요청사항<textarea class="requestsText" rows="3" maxlength="1500" oninput="draft.notes=this.value;dirty=true">' +
           safe(draft.notes) +
           "</textarea></label>",
       ) +
-      '<p class="tip"><b>임시 저장</b>　근무 가능 일정과 희망 조건을 저장하고 나중에 이어서 신청할 수 있습니다.</p><p class="tip"><b>시프트 제출</b>　관리자에게 제출합니다. 마감 전까지 수정할 수 있습니다.</p><div class="actions">' +
+      '<p class="tip"><b>임시 저장</b>　근무 가능 일정과 희망 조건 저장 · 이후 수정 가능</p><p class="tip"><b>시프트 제출</b>　관리자에게 제출 · 마감 전까지 수정 가능</p><div class="actions">' +
       btn("임시 저장", `await send('save')`, "secondary") +
       btn("시프트 제출", `await send('submit')`, "primary") +
       "</div>";
@@ -1114,10 +1176,11 @@ function staff() {
       box(
         "<b>시프트 제출 완료</b> · " +
           safe(draft.weekly) +
-          "<p>" +
+          '<p class="requestsText">' +
           safe(draft.notes) +
           "</p>",
       ) + btn("수정하기", "edit=true;staff()", "full");
+  h += btn("비밀번호 변경","passwordDialog()","passwordArea full");
   $("app").innerHTML = '<div class="staff">' + h + "</div>";
 }
 async function today() {
@@ -1141,10 +1204,7 @@ function chooseDay(d) {
       "월 " +
       d +
       "일</h2>" +
-      row(
-        btn("전체 선택", "checks(true)", "link"),
-        btn("선택 해제", "checks(false)", "link"),
-      ) +
+
       slots
         .map(
           (s, i) =>
@@ -1159,10 +1219,12 @@ function chooseDay(d) {
             "</label>",
         )
         .join("") +
+      btn("전체 선택", "checks(true)", "selectAll full") +
+      '<div class="dayActions">' + btn("선택 해제","checks(false)","clearDay")+
       row(
         btn("취소", "shut()"),
         btn("선택 완료", "applyDay(" + d + ")", "primary"),
-      ),
+      )+"</div>",
   );
 }
 function checks(v) {
@@ -1202,9 +1264,9 @@ function batchUI() {
       btn(
         "전체 선택",
         "pick=new Set(seq(N).map(x=>x+1));staff()",
-        pick.size === N ? "active" : "",
+        pick.size === N ? "active selectDates" : "selectDates",
       ) +
-        btn("직접 선택", "pick.clear();staff()", pick.size < N ? "active" : ""),
+        btn("직접 선택", "pick.clear();staff()", pick.size < N ? "active selectDates" : "selectDates"),
     ) +
     group(
       [..."월화수목금토일"]
@@ -1270,10 +1332,12 @@ async function send(op) {
 $("login").onsubmit = (e) => {
   e.preventDefault();
   act(async () => {
+    const loginName = $("username").value.trim();
     token = await rpc("shift_login", {
-      p_name: $("username").value.trim(),
+      p_name: loginName,
       p_password: $("password").value,
     });
+    sessionStorage.setItem("shiftLoginName",loginName);
     $("password").value = "";
     await load();
     sessionStorage.setItem("shiftToken", token);
@@ -1313,9 +1377,10 @@ setInterval(() => {
       if (
         latest.version !== R.version ||
         latest.deadline !== R.deadline ||
+        JSON.stringify(latest.saved_ids) !== JSON.stringify(R.saved_ids) ||
         JSON.stringify(latest.people) !== JSON.stringify(R.people)
       ) {
-        R = latest;
+        latest.displayName=R.displayName;R = latest;
         render();
       }
     });
