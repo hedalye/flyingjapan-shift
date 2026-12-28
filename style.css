@@ -535,3 +535,68 @@ dialog p {
     font-size: 21px;
   }
 }
+.legend,
+.legend > span,
+.accounttabs {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.legend > span {
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  display: grid;
+  grid-template-columns: auto auto;
+}
+.legend small {
+  grid-column: 1/-1;
+  font-weight: 500;
+  font-size: 11px;
+}
+.accounttabs {
+  margin: 16px 0;
+  gap: 8px;
+}
+.formgrid,
+.person {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr) auto;
+  align-items: end;
+  gap: 16px;
+}
+.formgrid.admin {
+  grid-template-columns: 1fr 1fr auto;
+}
+.person {
+  grid-template-columns: 1fr 2fr 160px auto;
+  align-items: center;
+  padding: 15px 0;
+  border-top: 1px solid #e2e9f5;
+  overflow-wrap: anywhere;
+}
+.person .memo {
+  white-space: pre-wrap;
+}
+#username::placeholder {
+  font-size: 13px;
+}
+.tag {
+  display: block;
+  white-space: nowrap;
+}
+@media (max-width: 680px) {
+  .legend {
+    width: 100%;
+    justify-content: space-around;
+    gap: 4px;
+    padding: 6px 0;
+  }
+  .formgrid,
+  .formgrid.admin,
+  .person {
+    grid-template-columns: 1fr;
+  }
+}

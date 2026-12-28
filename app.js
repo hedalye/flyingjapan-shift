@@ -92,8 +92,8 @@ let M = now().slice(0, 7),
   W,
   weeks,
   page = "shift",
-  role = "part",
-  filter = "all",
+  accountRole = "part",
+  filter = "전체",
   timer,
   win,
   week = -1,
@@ -186,22 +186,45 @@ function logout() {
   location.reload();
 }
 function menu() {
+  if (!R.admin)
+    return pop(
+      row("<h2>" + safe(R.name) + "</h2>", btn("닫기", "shut()", "link")) +
+        btn("로그아웃", "logout()", "full"),
+    );
+  passwordDialog();
+}
+function passwordDialog() {
   pop(
-    row("<h2>" + safe(R.name) + "</h2>", btn("닫기", "shut()", "link")) +
+    row("<h2>비밀번호 변경</h2>", btn("닫기", "shut()", "link")) +
       field("새 비밀번호 (숫자 4자리 이상)", "pin", "", "password") +
-      btn("비밀번호 변경", "await passwordChange()", "primary full") +
-      btn("로그아웃", "logout()", "link"),
+      field("새 비밀번호 확인", "pinCheck", "", "password") +
+      btn("변경하기", "await passwordChange()", "primary full") +
+      (R.admin ? btn("로그아웃", "logout()", "link") : ""),
   );
 }
 async function passwordChange() {
   let p = $("pin").value;
   if (!/^\d{4,}$/.test(p)) throw Error("숫자 4자리 이상 입력해 주세요.");
+  if (p !== $("pinCheck").value)
+    throw Error("새 비밀번호가 일치하지 않습니다.");
   await rpc("shift_change_pin", { p_token: token, p_new_pin: p });
   shut();
   note("비밀번호 변경 완료");
 }
 async function load() {
-  R = await api();
+  let response = await api();
+  if (firstLoad && response.open_month && response.open_month !== M) {
+    const selected = response.open_month;
+    response = await rpc("fj6_api", {
+      p_token: token,
+      p_month: selected,
+      p_op: "read",
+      p: {},
+    });
+    M = selected;
+    D = 1;
+  }
+  R = response;
   first = date(M);
   N = date(iso(first + 32).slice(0, 7)) - first;
   W = mon(first);
@@ -259,7 +282,17 @@ function grid(cell) {
 }
 const legend = () =>
   '<div class="legend">' +
-  slots.map((s, i) => "<span>" + dot(s) + names[i] + "</span>").join("") +
+  slots
+    .map(
+      (s, i) =>
+        "<span>" +
+        dot(s) +
+        names[i] +
+        "<small>" +
+        baseTimes[s].join("–") +
+        "</small></span>",
+    )
+    .join("") +
   "</div>";
 function render() {
   if (!R.admin) return staff();
@@ -304,7 +337,7 @@ const who = (id) => R.people.find((p) => p.id === id),
   stats = (id, w) => {
     let ls = R.lines.filter(
       (l) =>
-        l.who === id && (w == null ? l.m === M : mon(date(l.m, l.d)) === w),
+        l.who === id && l.m === M && (w == null || mon(date(l.m, l.d)) === w),
     );
     return [ls.length, ls.reduce((n, l) => n + len(l), 0)];
   };
@@ -645,14 +678,20 @@ function summary() {
             "직원",
             ...weeks.map(
               (w, i) =>
-                i + 1 + "주차<small>" + fmt(w) + "~" + fmt(w + 6) + "</small>",
+                i +
+                1 +
+                "주차<small>" +
+                fmt(Math.max(first, w)) +
+                "~" +
+                fmt(Math.min(first + N - 1, w + 6)) +
+                "</small>",
             ),
             "월 합계",
             "기타 요청사항",
           ],
           rows,
         ) +
-        "<small>월~일 기준 · 주간 집계에 인접 월 포함</small>",
+        "<small>월~일 기준 · 매월 1일부터 새로 집계</small>",
     ) +
     fold(
       "시프트 분석",
@@ -745,13 +784,13 @@ function requests() {
     target === $("fallback") ? (target.hidden = true) : win.close();
 }
 function accounts() {
-  let a = role === "admin",
+  let a = accountRole === "admin",
     ls = R.people.filter((p) => !p.manual && p.is_admin === a),
     status = (p) =>
       !p.is_active || (p.stop && p.stop <= now().slice(0, 7))
         ? "비활성"
         : p.stop
-          ? "비활성화 예정"
+          ? "비활성화 예약"
           : "활성";
   return (
     '<div class="accounttabs">' +
@@ -759,8 +798,8 @@ function accounts() {
       .map((t, i) =>
         btn(
           i ? "관리자" : "파트타이머",
-          `role='${t}';filter='전체';render()`,
-          role === t ? "active" : "",
+          `accountRole='${t}';filter='전체';render()`,
+          accountRole === t ? "active" : "",
         ),
       )
       .join("") +
@@ -784,9 +823,13 @@ function accounts() {
     ) +
     box(
       row(
-        "<h3>계정 목록</h3>",
+        "<h3>" +
+          (a ? "관리자" : "파트타이머") +
+          " 계정 · " +
+          ls.length +
+          "명</h3>",
         '<select style="width:auto" onchange="filter=this.value;render()">' +
-          ["전체", "활성", "비활성화 예정", "비활성"]
+          ["전체", "활성", "비활성화 예약", "비활성"]
             .map(
               (v) =>
                 "<option " +
@@ -828,14 +871,14 @@ function accounts() {
   );
 }
 async function register() {
-  let a = role === "admin",
+  let a = accountRole === "admin",
     p_name = $("newName").value.trim(),
     p_pin = $("newPin").value;
   if (!p_name || !(a ? /^[0-9]{6,}$/ : /^[0-9]{4,}$/).test(p_pin))
     throw Error("이름과 비밀번호 확인 필요");
   if (a && !confirm(p_name + "님에게 관리자 권한을 부여할까요?")) return;
   await api("add", {
-    role,
+    role: accountRole,
     name: p_name,
     pin: p_pin,
     en: $("english")?.value.trim().toUpperCase(),
@@ -848,7 +891,7 @@ function profile(id) {
   pop(
     row("<h2>" + safe(p.name) + "</h2>", btn("닫기", "shut()", "link")) +
       (p.is_admin ? "" : field("영어 이름", "en", p.en)) +
-      '<label>계정 상태<select id="state" onchange="$(&quot;stop&quot;).parentElement.hidden=this.value!==&quot;예약&quot;"><option>활성</option><option>예약</option><option>즉시 비활성</option></select></label>' +
+      '<label>계정 상태<select id="state" onchange="$(&quot;stop&quot;).parentElement.hidden=this.value!==&quot;비활성화 예약&quot;"><option>활성</option><option>비활성화 예약</option><option>즉시 비활성화</option></select></label>' +
       field("비활성화 시작 월", "stop", p.stop, "month") +
       '<label>관리자 메모<textarea rows="4" maxlength="1500" id="memo">' +
       safe(p.memo) +
@@ -863,13 +906,17 @@ function profile(id) {
           )) +
       btn("저장", `await saveProfile('${id}')`, "primary full"),
   );
-  $("state").value = !p.is_active ? "즉시 비활성" : p.stop ? "예약" : "활성";
-  $("stop").parentElement.hidden = $("state").value !== "예약";
+  $("state").value = !p.is_active
+    ? "즉시 비활성화"
+    : p.stop
+      ? "비활성화 예약"
+      : "활성";
+  $("stop").parentElement.hidden = $("state").value !== "비활성화 예약";
 }
 async function saveProfile(id) {
   let st = $("state").value,
-    stop = st === "예약" ? $("stop").value : "";
-  if (st === "예약" && !stop) throw Error("월을 선택하세요.");
+    stop = st === "비활성화 예약" ? $("stop").value : "";
+  if (st === "비활성화 예약" && !stop) throw Error("월을 선택하세요.");
   if (
     st !== "활성" &&
     !confirm("비활성화 후에도 이전 배정은 유지됩니다. 저장할까요?")
@@ -878,7 +925,7 @@ async function saveProfile(id) {
   await change("profile", {
     id,
     stop,
-    active: st !== "즉시 비활성",
+    active: st !== "즉시 비활성화",
     memo: $("memo").value,
     en: $("en")?.value.trim().toUpperCase(),
     pin: $("reset")?.value || "",
@@ -944,7 +991,8 @@ function staff() {
   let h =
     row(
       btn("ⓘ 이용 안내", "guide()", "link"),
-      btn("이번 달", `await today()`, "link"),
+      btn("비밀번호 변경", "passwordDialog()", "link") +
+        btn("이번 달", `await today()`, "link"),
     ) + nav("<h1>" + monthLabel(M) + "</h1>", "move");
   if (pub)
     h +=
@@ -1004,8 +1052,11 @@ function staff() {
             .join("")
         : a.length === 3
           ? tag("", "전체")
-          : a.map((s) => tag(s, names[slots.indexOf(s)])).join("") ||
-            (can ? "<center>＋</center>" : "");
+          : a
+              .map((s) =>
+                tag(s, baseTimes[s].map((x) => x.slice(0, 2)).join("–")),
+              )
+              .join("") || (can ? "<center>＋</center>" : "");
     let t = "<b>" + d + "</b>" + content;
     return can
       ? btn(
