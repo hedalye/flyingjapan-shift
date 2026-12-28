@@ -66,7 +66,7 @@ async function rpc(fn, params = {}) {
     body: JSON.stringify(params),
   });
   const output = await resp.json().catch(() => null);
-  if (!resp.ok) throw Error(output?.message || `서버 오류 (${resp.status})`);
+  if (!resp.ok) throw Error(output?.message?.replaceAll("임시 저장","저장") || `서버 오류 (${resp.status})`);
   return output;
 }
 const txt = (x) => String(x ?? ""),
@@ -101,7 +101,7 @@ let M = now().slice(0, 7),
   edit = false,
   batch = false,
   pick = new Set(),
-  types = new Set(slots),
+  types = new Set(),
   draft,
   dirty = false,
   undo,
@@ -466,7 +466,7 @@ function editor() {
       '<div class="slot">' +
       row(
         "<b>" + dot(s) + " " + names[i] + "</b>",
-        btn(a + "–" + b + " 기본 시간 변경", "timeEdit(" + i + ")", "link"),
+        btn("시간 변경", "timeEdit(" + i + ")", "link"),
       );
     html +=
       asked
@@ -688,7 +688,6 @@ function summary() {
         n - sat - sun,
         sat,
         sun,
-        sat + sun,
         total,
       ]),
     );
@@ -735,20 +734,20 @@ function summary() {
     fold(
       "시프트 분석",
       table(
-        ["직원", ...names, "평일", "토", "일", "주말 합계", "월 합계"],
+        ["직원", ...names, "평일", "토", "일", "월 합계"],
         analysis,
       ),
     ) +
     fold(
       "직원별 신청 현황",
-      table(["직원", "제출 여부", "신청일", "신청 시간대", "배정일"], req),
+      table(["직원", "신청 상태", "신청일", "신청 시간대", "배정일"], req), "panel applicationStatus",
     )
   );
 }
 let reportMode="text";
 function submission(id){
  const sent=!!R.prefs[id]||R.avail.some(a=>a.id===id);
- return R.saved_ids?.includes(id)?'<span class="savedFlag">'+(sent?'제출 후 수정 중':'임시 저장')+'</span>':sent?'제출 완료':'미제출'
+ return R.saved_ids?.includes(id)?'<span class="savedFlag">'+(sent?'수정중':'저장')+'</span>':sent?'제출 완료':'미제출'
 }
 function reportText(){
  const month=Number(M.slice(5));
@@ -1010,14 +1009,14 @@ function guide(newLogin = false) {
       "その月の全日または希望する曜日や日付を選択し、勤務可能な時間帯をまとめて登録できます。",
     ],
     [
-      "임시 저장",
-      "선택한 근무 가능 일정과 희망 근무 조건을 저장하고, 나중에 이어서 신청할 수 있습니다.",
-      "勤務可能日時や希望条件を一時保存し、後から申請を再開できます。",
+      "저장",
+      "근무 가능 일정과 희망 조건을 저장하고 나중에 이어서 신청할 수 있습니다.",
+      "勤務可能日時や希望条件を保存し、後から申請を再開できます。",
     ],
     [
       "시프트 제출",
-      "<b>시프트 제출 버튼을 눌러야 관리자가 신청 내역을 확인할 수 있습니다.</b> 제출 후에도 신청 기간 내에는 자유롭게 수정할 수 있습니다.",
-      "「시프트 제출（シフト提出）」を押すと、管理者が申請内容を確認できます。 申請期間内は提出後も修正できます。",
+      "<b>시프트 제출 버튼을 눌러야 관리자가 신청 내역을 확인할 수 있습니다.</b> 마감 전까지 수정할 수 있습니다. 수정 후에는 반드시 ‘저장’을 누른 뒤 ‘시프트 제출’까지 눌러 주세요.",
+      "「시프트 제출（シフト提出）」を押すと、管理者が申請内容を確認できます。 締切までは修正できます。修正後は必ず「저장（保存）」を押し、再度「시프트 제출（シフト提出）」を押してください。",
     ],
   ];
   pop(
@@ -1133,7 +1132,7 @@ function staff() {
       can
         ? btn(
             batch ? "닫기" : "＋ 일괄 선택",
-            "batch=!batch;pick.clear();types=new Set(slots);staff()",
+            "batch=!batch;pick.clear();types=new Set();staff()",
             "soft",
           )
         : "",
@@ -1167,9 +1166,9 @@ function staff() {
           safe(draft.notes) +
           "</textarea></label>",
       ) +
-      '<p class="tip"><b>임시 저장</b>　근무 가능 일정과 희망 조건 저장 · 이후 수정 가능</p><p class="tip"><b>시프트 제출</b>　관리자에게 제출 · 마감 전까지 수정 가능</p><div class="actions">' +
-      btn("임시 저장", `await send('save')`, "secondary") +
-      btn("시프트 제출", `await send('submit')`, "primary") +
+      '<p class="tip"><b>저장</b>　근무 가능 일정과 희망 조건 저장</p><p class="tip"><b>시프트 제출</b>　관리자에게 제출 · 마감 전까지 수정 가능</p><p class="resendTip">수정 후에는 반드시 <b>저장</b>을 누른 뒤 <b>시프트 제출</b>까지 눌러 주세요.</p><div class="actions">' +
+      btn("저장", `await send('save')`, "secondary") +
+      btn("시프트 제출", "confirmShift()", "primary") +
       "</div>";
   else if (R.open)
     h +=
@@ -1310,24 +1309,23 @@ function applyBatch() {
   batch = false;
   staff();
 }
+function confirmShift(){
+ if(batch)throw Error("일괄 선택을 적용하거나 닫아주세요.");
+ const count=new Set(draft.slots.map(x=>x.d)).size;
+ pop('<div class="submitDialog"><h2>시프트를 제출할까요?</h2><p>'+monthLabel(M)+' · '+(count?count+'일 / '+draft.slots.length+'개 시간대':'근무 가능 날짜 없음')+'</p><p>확인을 누르면 관리자에게 제출됩니다.<br>마감 전까지 수정할 수 있습니다.</p><div class="actions">'+btn('취소','shut()')+btn('확인',"await send('submit')","primary")+'</div></div>');
+}
 async function send(op) {
   if (batch) throw Error("일괄 선택을 적용하거나 닫아주세요.");
-  if (
-    op === "submit" &&
-    !confirm(
-      new Set(draft.slots.map((x) => x.d)).size + "일 신청 내용을 제출할까요?",
-    )
-  )
-    return;
   $("app").inert = true;
   try {
     await api(op, draft);
+    if(op==="submit")shut();
     dirty = false;
     await load();
   } finally {
     $("app").inert = false;
   }
-  note(op === "save" ? "임시 저장 완료" : "제출 완료");
+  note(op === "save" ? "저장 완료 · 시프트 제출까지 눌러 주세요." : "제출 완료");
 }
 $("login").onsubmit = (e) => {
   e.preventDefault();
@@ -1368,7 +1366,7 @@ setInterval(() => {
   if (
     R.admin &&
     page === "shift" &&
-    !document.querySelector("details[open]") &&
+    !document.querySelector("details[open]:not(.applicationStatus)") &&
     !$("manualName").value &&
     $("end").value === (R.deadline ? deadlineLocal(R.deadline) : "")
   )
@@ -1380,8 +1378,9 @@ setInterval(() => {
         JSON.stringify(latest.saved_ids) !== JSON.stringify(R.saved_ids) ||
         JSON.stringify(latest.people) !== JSON.stringify(R.people)
       ) {
-        latest.displayName=R.displayName;R = latest;
+        const keepOpen=document.querySelector(".applicationStatus")?.open;latest.displayName=R.displayName;R = latest;
         render();
+        if(keepOpen && document.querySelector(".applicationStatus"))document.querySelector(".applicationStatus").open=true;
       }
     });
 }, 60000);

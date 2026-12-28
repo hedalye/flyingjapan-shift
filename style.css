@@ -652,3 +652,13 @@ body:has(#login:not([hidden])) main{width:100%;margin:0!important}
 .editextra button.full{background:#3d67b0;color:white;min-height:44px;font-size:15px}
 .exceptionTime{color:#28529a;font-weight:650;font-size:11px;white-space:nowrap}
 .cell .line{flex-wrap:wrap;overflow-wrap:anywhere}
+.resendTip{padding:12px 14px;background:#e8effd;color:#274c89;border-radius:10px;font-size:14px;line-height:1.65;word-break:keep-all}
+.submitDialog h2{margin:4px 0 14px}
+.submitDialog p:first-of-type{font-weight:700;color:#31599c;background:#eef4ff;border-radius:10px;padding:12px}
+.submitDialog .actions{display:grid;grid-template-columns:2fr 3fr;gap:10px;margin-top:20px}
+.submitDialog button{min-height:48px;font-size:16px}
+table:has(td.noteCell){table-layout:fixed;white-space:normal}
+table:has(td.noteCell) th:last-child,td.noteCell{width:26%;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal}
+td.noteCell b{display:block;margin-bottom:4px;color:#28477c}
+table:has(td.noteCell) :is(th,td){padding:10px 5px;overflow-wrap:anywhere}
+table:has(td.noteCell) th small{display:block}
