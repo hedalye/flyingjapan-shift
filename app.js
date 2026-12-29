@@ -320,7 +320,7 @@ function render() {
 const who = (id) => R.people.find((p) => p.id === id),
   name = (id) => safe(who(id)?.en || who(id)?.name || "—"),
   active = (p) =>
-    !p.is_admin && !p.manual && p.is_active && (!p.stop || M < p.stop),
+    !p.removed && !p.is_admin && !p.manual && p.is_active && (!p.stop || M < p.stop),
   monthRows = () => R.lines.filter((l) => l.m === M),
   workers = () =>
     R.people.filter(
@@ -343,27 +343,29 @@ const who = (id) => R.people.find((p) => p.id === id),
     );
     return [ls.length, ls.reduce((n, l) => n + len(l), 0)];
   };
+function changesSincePublish(){
+ const byDay=ls=>new Map(ls.map(l=>[l.d+"|"+l.who,l]));
+ const live=byDay(R.live),draft=byDay(monthRows());
+ const label=l=>l?l.s+" "+l.a.slice(0,5)+"–"+l.b.slice(0,5):"배정 없음";
+ return [...new Set([...live.keys(),...draft.keys()])].map(key=>{
+ const old=live.get(key),next=draft.get(key),l=old||next;
+ return {day:l.d,id:l.who,was:label(old),now:label(next)};
+ }).filter(x=>x.was!==x.now).sort((a,b)=>a.day-b.day);
+}
+function showChanges(){
+ pop('<h2>아직 공개하지 않은 변경 내역</h2>'+changesSincePublish().map(x=>'<div class="deltaRow"><b>'+x.day+'일 · '+name(x.id)+'</b><br>'+x.was+' → <b>'+x.now+'</b></div>').join('')+btn('닫기','shut()','full'));
+}
 function admin() {
-  let title = nav("<h1>" + monthLabel(M) + "</h1>", "move"),
-    status = R.published
-      ? btn(
-          R.dirty ? "수정 중 · 이전 확정본" : "확정본 보기",
-          "published()",
-          "badge public",
-        )
-      : '<span class="badge">초안 작성 중</span>';
-  let head =
-    row(
-      title,
-      group(
-        '<small id="saveState">' +
-          (R.version == null ? "마감일 설정 필요" : "초안 자동 저장") +
-          "</small>" +
-          btn("전체 신청 현황 ↗", "openRequests()", "secondary") +
-          btn("시프트 확정", "await publish()", "primary"),
-      ),
-    ) +
-    '<div class="deadline">' +
+ const title=nav("<h1>" + monthLabel(M) + "</h1>", "move");
+ const count=R.published?changesSincePublish().length:0;
+ const state=R.published?(count?"changed":"shared"):"draft";
+ const badge='<div class="pubBadge '+state+'"><b>'+(R.published?(count?'공개 후 수정 중(미공개)':'확정·공개 완료'):'미공개')+'</b>'+
+ (count?'<small>수정본 확정·공개를 눌러야 공개됩니다.</small>':R.published?'<small>'+deadlineText(R.published)+' (일본 시간)</small>':'')+'</div>';
+ let head='<div class="pubHead">'+row(title,
+ group('<small id="saveState"></small>'+btn("전체 신청 현황 ↗","openRequests()")+'<div class="pubTools '+state+'">'+badge+
+ (count?btn("변경 내역 "+count+"건","showChanges()"):"")+(R.published?btn(count?"현재 공개본 보기":"확정본 보기","published()"):"")+
+ (!R.published||count?btn(count?"수정본 확정·공개":"시프트 확정·공개","await publish()","primary"):"")+"</div>") )+'</div>'+
+ '<div class="deadline">' +
     row(
       "<div><b>신청 마감　</b><strong>" +
         (R.deadline ? deadlineText(R.deadline) : "미설정") +
@@ -404,7 +406,7 @@ function admin() {
   return (
     head +
     '<div class="layout">' +
-    box(row(legend(), status) + '<div class="scroll">' + cal + "</div>") +
+    box(legend() + '<div class="scroll">' + cal + "</div>") +
     box(editor()) +
     "</div>" +
     summary()
@@ -440,7 +442,7 @@ function personTime(i,id){
 }
 function resetPerson(i){const [a,b]=timing(D,slots[i]);$("oneA").value=a;$("oneB").value=b}
 async function assignPerson(i,id,op,prefix){
- if(!id)throw Error("미신청 직원을 선택해 주세요.");
+ if(!id)throw Error("미신청 파트타이머를 선택해 주세요.");
  const t=getHours(prefix);
  await change(op,{id,d:D,s:slots[i],...t});
  note(nameText(id)+" · "+t.a+"–"+t.b+" 저장됨")
@@ -519,7 +521,7 @@ function editor() {
     '<div class="editor">' +
     html +
     fold(
-      "미신청 직원 배정",
+      "미신청 파트타이머 배정",
       select("extra").replace("<select", '<select onchange="extras();resetHours(\'extra\')"') +
         '<select id="extraName"></select>' + timeFields("extra")+
         btn(
@@ -542,7 +544,7 @@ function editor() {
 function extras() {
   let i = +$("extra").value;
   $("extraName").innerHTML =
-    opt("", "미신청 직원 선택") +
+    opt("", "미신청 파트타이머 선택") +
     R.people
       .filter(
         (p) =>
@@ -580,7 +582,7 @@ async function manualAdd() {
   if (!/^[A-Z][A-Z0-9 ._-]{0,49}$/.test(nm))
     throw Error("영어 이름을 확인해 주세요.");
   if (monthRows().some((l) => l.d === D && who(l.who).en === nm))
-    throw Error("이미 배정된 직원입니다.");
+    throw Error("이미 배정된 파트타이머입니다.");
   await change("assign_one", { d: D, s: slots[+$("manual").value], name: nm,...getHours("manual") });note(nm+" 배정 완료");
 }
 function timeEdit(i) {
@@ -591,7 +593,7 @@ function timeEdit(i) {
       "일 " +
       names[i] +
       "</h2>" +
-      "<p>개별 시간이 지정된 직원은 그대로 유지됩니다.</p>"+field("시작", "a", a, "time") +
+      "<p>개별 시간이 지정된 파트타이머는 그대로 유지됩니다.</p>"+field("시작", "a", a, "time") +
       field("종료", "b", b, "time") +
       row(
         btn("취소", "shut()"),
@@ -607,36 +609,26 @@ async function publish() {
   if (
     confirm(
       monthLabel(M) +
-        " 초안을 직원에게 공개하고 구글 연동 대상으로 확정할까요?",
+        " 초안을 파트타이머에게 공개하고 구글 연동 대상으로 확정할까요?",
     )
   )
     await change("publish");
 }
 function published() {
-  pop(
-    "<h2>직원 공개본</h2>" +
-      table(
-        ["일자", ...names],
-        seq(N).map((i) =>
-          tr([
-            i + 1,
-            ...slots.map((s) =>
-              R.live
-                .filter((l) => l.d === i + 1 && l.s === s)
-                .map(
-                  (l) =>
-                    name(l.who) + " " + l.a.slice(0, 5) + "–" + l.b.slice(0, 5),
-                )
-                .join("<br>"),
-            ),
-          ]),
-        ),
-      ) +
+  const cal=grid(d=>'<div class="cell"><b class="num">'+d+'</b>'+slots.map(s=>{
+    const labels=R.live.filter(l=>l.d===d && l.s===s).map(l=>{
+      const actual=l.a.slice(0,5)+"–"+l.b.slice(0,5);
+      return name(l.who)+(actual===baseTimes[s].join("–")?'':' <small class="exceptionTime">'+actual+'</small>');
+    });
+    return '<span class="line">'+dot(s)+'<span>'+(labels.join('<br>')||'—')+'</span></span>';
+  }).join('')+'</div>');
+  pop('<h2 class="liveTitle">'+monthLabel(M)+' 확정 시프트</h2><p>마지막 공개　'+deadlineText(R.published)+' (일본 시간) · 파트타이머에게 공개된 일정만 표시됩니다.</p>'+
+      legend()+'<div class="scroll">'+cal+'</div>'+
       row(
         btn("닫기", "shut()"),
         btn(
           "확정 취소",
-          `if(confirm('직원 공개를 취소할까요? 외부 연동은 마지막 확정본을 유지합니다.'))await change('unpublish')`,
+          `if(confirm('파트타이머 공개를 취소할까요? 외부 연동은 마지막 확정본을 유지합니다.'))await change('unpublish')`,
           "link",
         ),
       ),
@@ -692,7 +684,7 @@ function summary() {
       ]),
     );
     let a = R.avail.filter((x) => x.id === id);
-    if (!p.manual)
+    if (!p.removed && !p.manual)
       req.push(
         tr([
           name(id),
@@ -713,7 +705,7 @@ function summary() {
       ) +
         table(
           [
-            "직원",
+            "파트타이머",
             ...weeks.map(
               (w, i) =>
                 i +
@@ -734,13 +726,13 @@ function summary() {
     fold(
       "시프트 분석",
       table(
-        ["직원", ...names, "평일", "토", "일", "월 합계"],
+        ["파트타이머", ...names, "평일", "토", "일", "월 합계"],
         analysis,
       ),
     ) +
     fold(
-      "직원별 신청 현황",
-      table(["직원", "신청 상태", "신청일", "신청 시간대", "배정일"], req), "panel applicationStatus",
+      "파트타이머별 신청 현황",
+      table(["파트타이머", "신청 상태", "신청일", "신청 시간대", "배정일"], req), "panel applicationStatus",
     )
   );
 }
@@ -751,7 +743,7 @@ function submission(id){
 }
 function reportText(){
  const month=Number(M.slice(5));
- return R.people.filter(p=>!p.manual&&!p.is_admin).map(p=>{
+ return R.people.filter(p=>!p.removed&&!p.manual&&!p.is_admin).map(p=>{
    const rows=[];
    for(let d=1;d<=N;d++){
      if(week>=0 && mon(first+d-1)!==weeks[week]) continue;
@@ -793,7 +785,7 @@ function requests() {
     "<h2>" +
     monthLabel(M) +
     ' 전체 신청 현황</h2><div class="weeknav">' +
- ['text','table'].map((mode,j)=>'<button data-mode="'+mode+'" class="'+(mode===reportMode?'active':'')+'">'+(j?'주별 표':'직원별 텍스트')+'</button>').join('')+'<span></span>' +
+ ['text','table'].map((mode,j)=>'<button data-mode="'+mode+'" class="'+(mode===reportMode?'active':'')+'">'+(j?'주별 표':'파트타이머별 텍스트')+'</button>').join('')+'<span></span>' +
     [-1, ...weeks.keys()]
       .map(
         (i) =>
@@ -829,7 +821,7 @@ function requests() {
         slots.map((s, k) =>
           tr([
             names[k],
-            ...ds.map((d) => avail(d, s).map(name).join("<br>") || "—"),
+            ...ds.map((d) => avail(d, s).filter(id=>!who(id)?.removed).map(name).join("<br>") || "—"),
           ]),
         ),
       );
@@ -848,7 +840,7 @@ function requests() {
 }
 function accounts() {
   let a = accountRole === "admin",
-    ls = R.people.filter((p) => !p.manual && p.is_admin === a),
+    ls = R.people.filter((p) => !p.removed && !p.manual && p.is_admin === a),
     status = (p) =>
       !p.is_active || (p.stop && p.stop <= now().slice(0, 7))
         ? "비활성"
@@ -967,7 +959,8 @@ function profile(id) {
             "",
             "password",
           )) +
-      btn("저장", `await saveProfile('${id}')`, "primary full"),
+      btn("저장", `await saveProfile('${id}')`, "primary full")+
+      (id===R.id?"":btn("계정 삭제",`removeDialog('${id}')`,"removeLink full")),
   );
   $("state").value = !p.is_active
     ? "즉시 비활성화"
@@ -975,6 +968,17 @@ function profile(id) {
       ? "비활성화 예약"
       : "활성";
   $("stop").parentElement.hidden = $("state").value !== "비활성화 예약";
+}
+function removeDialog(id){
+ const p=who(id);
+ pop('<h2>'+safe(p.name)+' 계정을 삭제할까요?</h2><p>로그인이 중단되고 계정 목록과 배정 후보에서 사라집니다. 저장 중인 신청과 관리자 메모도 삭제됩니다.</p><p>이전 캘린더의 이름과 근무시간, 제출 기록은 유지됩니다. 오늘 이후 배정이 남아 있으면 삭제할 수 없습니다.</p>'+
+ field("삭제하려면 로그인 이름을 입력해 주세요.","verifyRemoval")+
+ row(btn("취소",`profile('${id}')`),btn("계정 삭제",`await removeConfirmed('${id}')`,"removeAction")));
+}
+async function removeConfirmed(id){
+ const confirmName=$("verifyRemoval").value.trim();
+ if(confirmName!==who(id).name)throw Error("로그인 이름을 정확히 입력해 주세요.");
+ await change("remove_account",{id,confirmName});note("계정을 삭제했습니다.");
 }
 async function saveProfile(id) {
   let st = $("state").value,
@@ -1049,7 +1053,7 @@ function choices(d) {
 }
 function staff() {
   let pub = !!R.published,
-    can = R.open && edit;
+    can = !pub && R.open && edit;
   let h =
     row(
       btn("ⓘ 이용 안내", "guide()", "link"),
@@ -1147,6 +1151,15 @@ function staff() {
           )
         : ""),
   );
+  if (pub) {
+    const submitted = R.avail.filter(x=>x.id===R.id);
+    h += box('<details class="myRequest"><summary>내 신청 시프트</summary>'+
+      '<p>신청 내역입니다. 근무할 때는 <b>위의 확정 시프트</b>를 확인해 주세요.</p>'+
+      (submitted.length ? legend()+grid(d=>'<div class="cell"><b>'+d+'</b>'+
+        slots.filter(s=>submitted.some(x=>x.d===d && x.s===s))
+          .map(s=>tag(s,baseTimes[s].map(x=>x.slice(0,2)).join("–"))).join("")+'</div>')
+      : '<p>이달에 제출한 신청 내역이 없습니다.</p>')+'</details>');
+  }
   if (!pub && R.open) h += statsBox;
   if (can)
     h +=
@@ -1373,7 +1386,7 @@ setInterval(() => {
     act(async () => {
       let latest = await api();
       if (
-        latest.version !== R.version ||
+        latest.published !== R.published || latest.version !== R.version ||
         latest.deadline !== R.deadline ||
         JSON.stringify(latest.saved_ids) !== JSON.stringify(R.saved_ids) ||
         JSON.stringify(latest.people) !== JSON.stringify(R.people)
